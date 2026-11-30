@@ -1,11 +1,11 @@
 # Copyright 2026 ETH Zurich and University of Bologna
 # SPDX-License-Identifier: Apache-2.0
 #
-# Verilator flow for MAGIA, one model per testbench:
+# Verilator flow for MAGIA, one model at a time in verilator/build:
 #   mesh_dv=1  magia_tb, hierarchical: the tile is Verilated once into a
-#              library and instantiated 16 times. Built in verilator/build.
+#              library and instantiated 16 times.
 #   mesh_dv=0  magia_tile_tb, flat: one tile, optimized across its whole
-#              hierarchy. Built in verilator/build-tile.
+#              hierarchy.
 #
 #   make verilate       build the model
 #   make verilate-run   compile + run test=<name> against the built model
@@ -20,22 +20,20 @@ BASE_PYTHON ?= python3
 # below also go on the include path, ahead of Bender's -- see the raw flist rule.
 VERILATOR_SRC        := $(MAGIA_ROOT)/target/verilator/src
 # Headers that only exist to make third-party RTL compile here; currently the
-# uvm_macros.svh stand-in the cv32e40p tracer needs. Verilator-only on purpose:
+# uvm_macros.svh stand-in the cv32e40px tracer needs. Verilator-only on purpose:
 # putting it on any other flow's include path would shadow the real UVM.
 VERILATOR_INC        := $(MAGIA_ROOT)/target/verilator/include
 VERILATOR_SCRIPTS    := $(MAGIA_ROOT)/verilator/scripts
 
-# Separate build dirs per testbench and core, so building one model never invalidates another
-VERILATOR_CORE_SUFFIX := $(if $(filter CV32E40X,$(core)),-cv32e40x)
 ifeq ($(mesh_dv),0)
-VERILATOR_HIER              := 0
-VERILATOR_TOP               := magia_tile_tb
-VERILATOR_DEFAULT_BUILD_DIR := $(MAGIA_ROOT)/verilator/build-tile$(VERILATOR_CORE_SUFFIX)
+VERILATOR_HIER := 0
+VERILATOR_TOP  := magia_tile_tb
 else
-VERILATOR_HIER              := 1
-VERILATOR_TOP               := magia_tb
-VERILATOR_DEFAULT_BUILD_DIR := $(MAGIA_ROOT)/verilator/build$(VERILATOR_CORE_SUFFIX)
+VERILATOR_HIER := 1
+VERILATOR_TOP  := magia_tb
 endif
+# Same dir whatever the options, as sim/work for Questa: config.stamp says which model it holds
+VERILATOR_DEFAULT_BUILD_DIR := $(MAGIA_ROOT)/verilator/build
 VERILATOR_BUILD_DIR  ?= $(VERILATOR_DEFAULT_BUILD_DIR)
 VERILATOR_OBJ_DIR    := $(VERILATOR_BUILD_DIR)/obj_dir
 
@@ -133,7 +131,7 @@ VERILATOR_DPI := \
 
 VERILATOR_BENDER_TARGS := $(bender_targs) \
 	-t tech_cells_generic_include_deprecated -t verilator -t rtl_sim \
-	-t verilator_dpi -t magia_dv -t simulation -t cv32e40p_include_tracer
+	-t verilator_dpi -t magia_dv -t simulation -t cv32e40px_include_tracer
 ifeq ($(VERILATOR_HIER),0)
 VERILATOR_BENDER_TARGS += -t standalone_tile
 endif
@@ -181,8 +179,8 @@ $(VERILATOR_BENDER_STAMP): $(VERILATOR_BUILD_DIR)/.bender-check
 # Bender's raw file list, plus the JTAG DPI sources. Our two include dirs are
 # written before Bender's output on purpose: `include resolution follows
 # +incdir+ order and gives the including file's own directory no priority, so
-# this is what makes the vendorized cv32e40p_tracer.sv in target/verilator/src
-# win over the one in the cv32e40p checkout's bhv/.
+# this is what makes the vendorized cv32e40px_instr_trace.svh in target/verilator/src
+# win over the one in the cv32e40px checkout's bhv/.
 $(VERILATOR_RAW_FLIST): Bender.yml Bender.lock Makefile bender_common.mk \
 	bender_sim.mk bender_synth.mk bender_profile.mk $(MAGIA_ROOT)/verilator/verilator.mk \
 	$(VERILATOR_BENDER_STAMP) | $(VERILATOR_BUILD_DIR)
@@ -231,7 +229,6 @@ $(VERILATOR_BUILD_DIR)/.config-check: | $(VERILATOR_BUILD_DIR)
 	  echo "bender_version=$$($(BENDER) --version 2>/dev/null)"; \
 	  echo "top=$(VERILATOR_TOP)"; \
 	  echo "mesh_dv=$(mesh_dv)"; \
-	  echo "core=$(core)"; \
 	  echo "bender_targets=$(VERILATOR_BENDER_TARGS)"; \
 	  echo "bender_defines=$(bender_defs)"; \
 	  echo "trace_structs=$(VERILATOR_TRACE_STRUCTS)"; \
@@ -242,13 +239,17 @@ $(VERILATOR_BUILD_DIR)/.config-check: | $(VERILATOR_BUILD_DIR)
 	  echo "ldflags=$(LDFLAGS)"; \
 	  echo "cxx_path=$$(command -v $(CXX) 2>/dev/null || echo $(CXX))"; \
 	  echo "cxx_version=$$($(CXX) --version 2>/dev/null | head -1)"; \
-	  echo "objcache=$$(if [ -n "$$OBJCACHE" ]; then printf '%s' "$$OBJCACHE"; else command -v ccache 2>/dev/null || echo none; fi)"; \
 	  echo "dpi=$(VERILATOR_DPI)"; \
 	  echo "verilator_args=$(VERILATOR_ARGS)$(if $(filter 1,$(VERILATOR_HIER)), --hierarchical)"; \
 	  echo "control_sha256=$$(sha256sum $(VERILATOR_CONTROL) | cut -d' ' -f1)"; \
 	  echo "hier_params_sha256=$$(sha256sum $(VERILATOR_HIER_PARAMS) | cut -d' ' -f1)"; \
 	  echo "main=$(VERILATOR_MAIN)"; \
 	} > $(VERILATOR_CONFIG_STAMP).tmp
+	@# Another testbench leaves nothing behind, so verilate-run never finds a stale model of it
+	@if [ -f $(VERILATOR_CONFIG_STAMP) ] && ! grep -qx 'top=$(VERILATOR_TOP)' $(VERILATOR_CONFIG_STAMP); then \
+	  echo "testbench changed to $(VERILATOR_TOP); dropping the previous model"; \
+	  rm -rf $(VERILATOR_OBJ_DIR) $(VERILATOR_GEN_DEP_MK) $(VERILATOR_CODEGEN_STAMP) $(VERILATOR_TRACE_MODE); \
+	fi
 	@if ! cmp -s $(VERILATOR_CONFIG_STAMP).tmp $(VERILATOR_CONFIG_STAMP) 2>/dev/null; then \
 	  mv $(VERILATOR_CONFIG_STAMP).tmp $(VERILATOR_CONFIG_STAMP); \
 	else rm -f $(VERILATOR_CONFIG_STAMP).tmp; fi
@@ -324,8 +325,9 @@ $(VERILATOR_BIN): $(VERILATOR_CODEGEN_STAMP) $(VERILATOR_MAIN)
 	    ! -name '*__ver.d' ! -name '*__hierVer.d' -delete; \
 	fi; \
 	printf '%s\n' "$$mode" > $(VERILATOR_TRACE_MODE)
+	# No ccache: with Verilator's precompiled headers ccache 3.7 returned stale objects that broke the model
 	{ $(if $(VERILATOR_TIME),$(VERILATOR_TIME) -v -o $(VERILATOR_BUILD_DIR)/build.time.log,) \
-		$(MAKE) -C $(VERILATOR_OBJ_DIR) -f $(notdir $(VERILATOR_GEN_MK)) -j $(VERILATOR_JOBS); \
+		$(MAKE) -C $(VERILATOR_OBJ_DIR) -f $(notdir $(VERILATOR_GEN_MK)) -j $(VERILATOR_JOBS) OBJCACHE=; \
 		echo $$? > $(VERILATOR_BUILD_DIR)/.build.status; } 2>&1 \
 		| tee $(VERILATOR_BUILD_LOG); \
 		exit $$(cat $(VERILATOR_BUILD_DIR)/.build.status)
@@ -362,7 +364,7 @@ endif
 verilate-run: all
 	@test -x $(VERILATOR_BIN) || { \
 	  echo "error: no Verilator model at $(VERILATOR_BIN)" >&2; \
-	  echo "       build it first: make verilate core=$(core) mesh_dv=$(mesh_dv)" >&2; \
+	  echo "       build it first: make verilate mesh_dv=$(mesh_dv)" >&2; \
 	  exit 1; }
 	$(sim-traces-setup)
 	@cd $(TEST_BUILD_DIR) && set -o pipefail && \

@@ -38,29 +38,30 @@ module tcdm2obi
   input  obi_rsp_t   obi_rsp_i
 );
 
-  // Convert TCDM AMO to OBI ATOP encoding
-  function automatic logic [5:0] amo_to_atop(reqrsp_pkg::amo_op_e amo);
-    unique case (amo)
-      reqrsp_pkg::AMONone:  return 6'h00;  // ATOPNONE
-      reqrsp_pkg::AMOSwap:  return 6'h21;  // AMOSWAP
-      reqrsp_pkg::AMOAdd:   return 6'h20;  // AMOADD
-      reqrsp_pkg::AMOAnd:   return 6'h2C;  // AMOAND
-      reqrsp_pkg::AMOOr:    return 6'h28;  // AMOOR
-      reqrsp_pkg::AMOXor:   return 6'h24;  // AMOXOR
-      reqrsp_pkg::AMOMax:   return 6'h34;  // AMOMAX (signed)
-      reqrsp_pkg::AMOMaxu:  return 6'h3C;  // AMOMAXU (unsigned)
-      reqrsp_pkg::AMOMin:   return 6'h30;  // AMOMIN (signed)
-      reqrsp_pkg::AMOMinu:  return 6'h38;  // AMOMINU (unsigned)
-      reqrsp_pkg::AMOLR:    return 6'h22;  // ATOPLR (Load-Reserved)
-      reqrsp_pkg::AMOSC:    return 6'h23;  // ATOPSC (Store-Conditional)
-      default:              return 6'h00;  // Safe default: ATOPNONE
-    endcase
-  endfunction
-
   localparam int unsigned ObiAddW = $bits(obi_req_o.a.addr);
 
-  logic amo_detected;
+  logic       amo_detected;
+  logic [5:0] amo_atop;
+
   assign amo_detected = (tcdm_req_i.q.amo != reqrsp_pkg::AMONone);
+
+  always_comb begin
+    amo_atop = 6'h00;
+    unique case (tcdm_req_i.q.amo)
+      reqrsp_pkg::AMOSwap: amo_atop = 6'h21;
+      reqrsp_pkg::AMOAdd:  amo_atop = 6'h20;
+      reqrsp_pkg::AMOAnd:  amo_atop = 6'h2C;
+      reqrsp_pkg::AMOOr:   amo_atop = 6'h28;
+      reqrsp_pkg::AMOXor:  amo_atop = 6'h24;
+      reqrsp_pkg::AMOMax:  amo_atop = 6'h34;
+      reqrsp_pkg::AMOMaxu: amo_atop = 6'h3C;
+      reqrsp_pkg::AMOMin:  amo_atop = 6'h30;
+      reqrsp_pkg::AMOMinu: amo_atop = 6'h38;
+      reqrsp_pkg::AMOLR:   amo_atop = 6'h22;
+      reqrsp_pkg::AMOSC:   amo_atop = 6'h23;
+      default:             amo_atop = 6'h00;
+    endcase
+  end
 
   // TCDM → OBI Request (combinatorial)
   assign obi_req_o.req                  = tcdm_req_i.q_valid;
@@ -71,7 +72,7 @@ module tcdm2obi
   assign obi_req_o.a.aid                = '0;
   assign obi_req_o.a.a_optional.auser   = '0;
   assign obi_req_o.a.a_optional.wuser   = '0;
-  assign obi_req_o.a.a_optional.atop    = amo_to_atop(tcdm_req_i.q.amo);
+  assign obi_req_o.a.a_optional.atop    = amo_atop;
   assign obi_req_o.a.a_optional.memtype = 2'b00;
   assign obi_req_o.a.a_optional.mid     = '0;
   assign obi_req_o.a.a_optional.prot    = 3'b000;

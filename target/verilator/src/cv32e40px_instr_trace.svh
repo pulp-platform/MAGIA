@@ -1,4 +1,4 @@
-// VENDORIZED COPY for the Verilator flow: cv32e40p bhv/cv32e40p_instr_trace.svh at rev 193270d plus the "MAGIA verilator:" members
+// VENDORIZED COPY for the Verilator flow: cv32e40px bhv/cv32e40px_instr_trace.svh at rev 96c5d97 plus the "MAGIA verilator:" members
 // Copyright 2020 Silicon Labs, Inc.
 //
 // This file, and derivatives thereof are licensed under the
@@ -89,7 +89,22 @@ class instr_trace_t;
     stopcycles = 0;
   endfunction
 
+  // FP16 is fmt 2'b10, FP16ALT is illegal in this core and never reaches the trace
+  function string fp_fmt(input logic [1:0] fmt);
+    return (fmt == 2'b10) ? "h" : "s";
+  endfunction
+
+  // An FP16 op decodes as its FP32 twin, its mnemonic takes the format from fmt
+  function bit [31:0] fp32_twin(input bit [31:0] instr);
+    fp32_twin = instr;
+    if ((instr[6:0] inside {OPCODE_OP_FP, OPCODE_OP_FMADD, OPCODE_OP_FMSUB, OPCODE_OP_FNMADD,
+                            OPCODE_OP_FNMSUB}) && (instr[26:25] == 2'b10)) begin
+      fp32_twin[26:25] = 2'b00;
+    end
+  endfunction
+
   function void init(int unsigned cycles, bit [31:0] pc, bit compressed, bit [31:0] instr);
+    string fmt = fp_fmt(instr[26:25]);
     if(!this.external_time) begin
       this.simtime        = $time;
     end
@@ -102,7 +117,7 @@ class instr_trace_t;
     this.got_regs_write = 0;
 
     // use casex instead of case inside due to ModelSim bug
-    casex (instr)
+    casex (fp32_twin(instr))
       // Aliases
       32'h00_00_00_13: this.printMnemonic("nop");
       // Regular opcodes
@@ -245,30 +260,35 @@ class instr_trace_t;
       INSTR_PMACHHURN: this.printMulInstr();
 
       // FP-OP
-      INSTR_FMADD:   begin this.printF3Instr("fmadd.s");   this.is_apu = 1; end
-      INSTR_FMSUB:   begin this.printF3Instr("fmsub.s");   this.is_apu = 1; end
-      INSTR_FNMADD:  begin this.printF3Instr("fnmadd.s");  this.is_apu = 1; end
-      INSTR_FNMSUB:  begin this.printF3Instr("fnmsub.s");  this.is_apu = 1; end
-      INSTR_FADD:    begin this.printF2Instr("fadd.s");    this.is_apu = 1; end
-      INSTR_FSUB:    begin this.printF2Instr("fsub.s");    this.is_apu = 1; end
-      INSTR_FMUL:    begin this.printF2Instr("fmul.s");    this.is_apu = 1; end
-      INSTR_FDIV:    begin this.printF2Instr("fdiv.s");    this.is_apu = 1; end
-      INSTR_FSQRT:   begin this.printFInstr("fsqrt.s");    this.is_apu = 1; end
-      INSTR_FSGNJS:  begin this.printF2Instr("fsgnj.s");   this.is_apu = 1; end
-      INSTR_FSGNJNS: begin this.printF2Instr("fsgnjn.s");  this.is_apu = 1; end
-      INSTR_FSGNJXS: begin this.printF2Instr("fsgnjx.s");  this.is_apu = 1; end
-      INSTR_FMIN:    begin this.printF2Instr("fmin.s");    this.is_apu = 1; end
-      INSTR_FMAX:    begin this.printF2Instr("fmax.s");    this.is_apu = 1; end
-      INSTR_FCVTWS:  begin this.printFIInstr("fcvt.w.s");  this.is_apu = 1; end
-      INSTR_FCVTWUS: begin this.printFIInstr("fcvt.wu.s"); this.is_apu = 1; end
-      INSTR_FMVXS:   begin this.printFIInstr("fmv.x.s");   this.is_apu = 1; end
-      INSTR_FEQS:    begin this.printF2IInstr("feq.s");    this.is_apu = 1; end
-      INSTR_FLTS:    begin this.printF2IInstr("flt.s");    this.is_apu = 1; end
-      INSTR_FLES:    begin this.printF2IInstr("fle.s");    this.is_apu = 1; end
-      INSTR_FCLASS:  begin this.printFIInstr("fclass.s");  this.is_apu = 1; end
-      INSTR_FCVTSW:  begin this.printIFInstr("fcvt.s.w");  this.is_apu = 1; end
-      INSTR_FCVTSWU: begin this.printIFInstr("fcvt.s.wu"); this.is_apu = 1; end
-      INSTR_FMVSX:   begin this.printIFInstr("fmv.s.x");   this.is_apu = 1; end
+      INSTR_FMADD:   begin this.printF3Instr({"fmadd.", fmt});       this.is_apu = 1; end
+      INSTR_FMSUB:   begin this.printF3Instr({"fmsub.", fmt});       this.is_apu = 1; end
+      INSTR_FNMADD:  begin this.printF3Instr({"fnmadd.", fmt});      this.is_apu = 1; end
+      INSTR_FNMSUB:  begin this.printF3Instr({"fnmsub.", fmt});      this.is_apu = 1; end
+      INSTR_FADD:    begin this.printF2Instr({"fadd.", fmt});        this.is_apu = 1; end
+      INSTR_FSUB:    begin this.printF2Instr({"fsub.", fmt});        this.is_apu = 1; end
+      INSTR_FMUL:    begin this.printF2Instr({"fmul.", fmt});        this.is_apu = 1; end
+      INSTR_FDIV:    begin this.printF2Instr({"fdiv.", fmt});        this.is_apu = 1; end
+      INSTR_FSQRT:   begin this.printFInstr({"fsqrt.", fmt});        this.is_apu = 1; end
+      INSTR_FSGNJS:  begin this.printF2Instr({"fsgnj.", fmt});       this.is_apu = 1; end
+      INSTR_FSGNJNS: begin this.printF2Instr({"fsgnjn.", fmt});      this.is_apu = 1; end
+      INSTR_FSGNJXS: begin this.printF2Instr({"fsgnjx.", fmt});      this.is_apu = 1; end
+      INSTR_FMIN:    begin this.printF2Instr({"fmin.", fmt});        this.is_apu = 1; end
+      INSTR_FMAX:    begin this.printF2Instr({"fmax.", fmt});        this.is_apu = 1; end
+      INSTR_FCVTWS:  begin this.printFIInstr({"fcvt.w.", fmt});      this.is_apu = 1; end
+      INSTR_FCVTWUS: begin this.printFIInstr({"fcvt.wu.", fmt});     this.is_apu = 1; end
+      INSTR_FMVXS:   begin this.printFIInstr({"fmv.x.", fmt});       this.is_apu = 1; end
+      INSTR_FEQS:    begin this.printF2IInstr({"feq.", fmt});        this.is_apu = 1; end
+      INSTR_FLTS:    begin this.printF2IInstr({"flt.", fmt});        this.is_apu = 1; end
+      INSTR_FLES:    begin this.printF2IInstr({"fle.", fmt});        this.is_apu = 1; end
+      INSTR_FCLASS:  begin this.printFIInstr({"fclass.", fmt});      this.is_apu = 1; end
+      INSTR_FCVTSW:  begin this.printIFInstr({"fcvt.", fmt, ".w"});  this.is_apu = 1; end
+      INSTR_FCVTSWU: begin this.printIFInstr({"fcvt.", fmt, ".wu"}); this.is_apu = 1; end
+      INSTR_FMVSX:   begin this.printIFInstr({"fmv.", fmt, ".x"});   this.is_apu = 1; end
+      // Conversion between FP formats: fmt names the destination, rs2[1:0] the source
+      {5'b01000, 2'b00, 3'b000, 2'b?0, 5'b?, 3'b?, 5'b?, OPCODE_OP_FP}: begin
+        this.printFInstr({"fcvt.", fmt, ".", fp_fmt(instr[21:20])});
+        this.is_apu = 1;
+      end
 
       // RV32A
       INSTR_LR:      this.printAtomicInstr("lr.w");
@@ -594,6 +614,8 @@ class instr_trace_t;
       regs_read.push_back('{rs1, rs1_value, 0});
       regs_read.push_back('{rs2, rs2_value, 0});
       regs_write.push_back('{rd, 'x, 0});
+      // rd comes from the LSU: the WB write enable rises before the response, only wb_valid carries the data
+      is_load = 1;
       if (instr[31:27] == AMO_LR) begin
         // Do not print rs2 for load-reserved
         str = $sformatf("%-16s %s, (%s)", mnemonic, regAddrToStr(rd), regAddrToStr(rs1));
@@ -812,7 +834,7 @@ class instr_trace_t;
       else str_hb = ".h";
 
       // set mnemonic
-      casex (instr)
+      case (instr)
         INSTR_CVADDH   ,
         INSTR_CVADDSCH ,
         INSTR_CVADDSCIH,
