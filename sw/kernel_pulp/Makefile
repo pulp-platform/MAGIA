@@ -27,7 +27,6 @@
 ISA      ?= riscv
 ARCH     ?= rv
 XLEN     ?= 32
-core     ?= CV32E40P
 
 zfinx ?= 1
 XTEN_BASE := xcvalu_xcvbi_xcvbitmanip_xcvhwlp_xcvmac_xcvmem_xcvsimd_xcvelw
@@ -73,7 +72,7 @@ CFLAGS     = $(ARCH_FLAGS) -O2 -g -Wall -Wextra -Wno-unused-parameter \
              -mno-relax \
              -nostartfiles -nostdlib \
              -DPULP_CORE_COUNT=$(PULP_CORE_COUNT) \
-             -D$(core) -U__riscv__
+             -DCV32E40PX -U__riscv__
 CFLAGS    += -I../utils -I../../hw/include -I.
 
 LDFLAGS   = $(ARCH_FLAGS) -nostartfiles -nostdlib \
