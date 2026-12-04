@@ -51,3 +51,7 @@ verilator/build*/
 
 # scripts/run_regression.py worktrees and results
 .regression/
+
+# Nonfree repositories cloned by make magia-nonfree-init (nonfree/) and nonfree-init-dep (pd/)
+nonfree/
+pd/

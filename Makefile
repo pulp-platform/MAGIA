@@ -574,10 +574,19 @@ hw-clean:
 
 hw-all: hw-clean hw-lib hw-compile hw-opt
 
-# Nonfree components
+# Nonfree components: each site that runs the CI has its own nonfree repository, pinned here
+# (MAGIA_NONFREE_SITE: unibo, chipsit; set by the CI variables of the GitLab of each site)
+MAGIA_NONFREE_SITE   ?= unibo
+ifeq ($(MAGIA_NONFREE_SITE),chipsit)
+MAGIA_NONFREE_REMOTE ?= $(GITLAB_CHIPSIT_STRING)/digitalresearchline/chips-restricted/magia-nonfree.git
+MAGIA_NONFREE_COMMIT ?= 724e479c7c165ae44eb246f02dc456420a402d08
+else ifeq ($(MAGIA_NONFREE_SITE),unibo)
 MAGIA_NONFREE_REMOTE ?= $(GITLAB_UNIBO_SSH_STRING)/magia/nonfree.git
-MAGIA_NONFREE_DIR    ?= nonfree
 MAGIA_NONFREE_COMMIT ?= 3ac0a45bd398808a3357528608ff49a6d1bb6037
+else
+$(error MAGIA_NONFREE_SITE must be unibo or chipsit, got '$(MAGIA_NONFREE_SITE)')
+endif
+MAGIA_NONFREE_DIR    ?= nonfree
 MAGIA_NONFREE_DEPS   ?= 1
 
 .PHONY: magia-nonfree-init
