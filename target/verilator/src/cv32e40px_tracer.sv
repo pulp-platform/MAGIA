@@ -1,17 +1,16 @@
 // ---------------------------------------------------------------------------
 // VENDORIZED COPY -- Verilator flow only.
 //
-// Byte-identical to cv32e40p's bhv/cv32e40p_tracer.sv at rev a8206ab except for
-// the removal of its two `#` delays. The tile is built as a hierarchical
+// Byte-identical to cv32e40px's bhv/cv32e40px_tracer.sv at rev 96c5d97 except
+// for the removal of its two `#` delays. The tile is built as a hierarchical
 // block, and Verilator 5.046 rejects `--lib-create` combined with `--timing`
 // and delays ("Unsupported: --lib-create with --timing and delays"), so the
 // upstream file cannot be compiled here at all.
 //
-// It is picked up because the flow's makefile puts target/verilator/src on the
-// include path ahead of the cv32e40p checkout's bhv/, and cv32e40p_wrapper.sv
-// pulls the tracer in as `include "cv32e40p_tracer.sv"`. All changes are
-// marked "MAGIA verilator:" below; the trace class is vendorized next to it
-// (cv32e40p_instr_trace.svh). Re-vendorize both on any cv32e40p bump.
+// The flow's filter_filelist.py swaps it in for the checkout's copy in the
+// file list; the trace class next to it (cv32e40px_instr_trace.svh) wins
+// because target/verilator/src comes first on the include path. All changes
+// are marked "MAGIA verilator:" below. Re-vendorize both on any cv32e40px bump.
 // ---------------------------------------------------------------------------
 
 // Copyright 2018 ETH Zurich and University of Bologna.
@@ -38,12 +37,12 @@
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 
-`ifdef CV32E40P_TRACE_EXECUTION
+`ifdef CV32E40PX_TRACE_EXECUTION
 
 `include "uvm_macros.svh"
 
-module cv32e40p_tracer
-  import cv32e40p_pkg::*;
+module cv32e40px_tracer
+  import cv32e40px_pkg::*;
   import uvm_pkg::*;
 #(
     parameter FPU   = 0,
@@ -121,7 +120,7 @@ module cv32e40p_tracer
 
 );
 
-  import cv32e40p_tracer_pkg::*;
+  import cv32e40px_tracer_pkg::*;
 
   // Make clock a bit to avoid x->0 transitions in tracer logic
   bit clk_i_d, eval_comb;
@@ -149,7 +148,7 @@ module cv32e40p_tracer
   logic [31:0] pc_wb_delay_stage;
   logic [31:0] pc_retire_head_q;
 
-  `include "cv32e40p_instr_trace.svh"
+  `include "cv32e40px_instr_trace.svh"
 
   string               info_tag;
 
@@ -176,6 +175,7 @@ module cv32e40p_tracer
   bit                  trace_ex_wb_bypass = 0;
   bit                  trace_wb_retire = 0;
   bit                  trace_wb_delay_retire = 0;
+  bit                  trace_wb_free = 0;
 
   bit                  trace_ex_is_null = 1;
   bit                  trace_ex_delay_is_null = 1;
@@ -270,7 +270,7 @@ module cv32e40p_tracer
     instr_trace_t trace;
 
     trace = new();
-    // MAGIA verilator: hand this instance's state to the object, see cv32e40p_instr_trace.svh
+    // MAGIA verilator: hand this instance's state to the object, see cv32e40px_instr_trace.svh
     trace.f                = f;
     trace.rd               = rd;
     trace.rs1              = rs1;
@@ -481,8 +481,11 @@ module cv32e40p_tracer
     // ----------------------------------------------
     // apu_rvalid_i for variable latency apu offloading
     // non apu instructions will always go to wb as fast as possible (i.e. next cycle)
+    // An APU result can come back while a load still waits in WB: the load keeps WB until it retires
+    trace_wb_free = trace_wb_is_null || clear_trace_wb || move_trace_wb_to_trace_wb_delay;
     if (!trace_ex_delay_is_null && eval_comb) begin
-      if (apu_rvalid_i || !trace_ex_delay.is_apu) begin
+      // apu_rvalid_i lasts one cycle, got_regs_write remembers it while the result waits for WB
+      if ((apu_rvalid_i || trace_ex_delay.got_regs_write || !trace_ex_delay.is_apu) && trace_wb_free) begin
         move_trace_ex_delay_to_trace_wb = 1;
         clear_trace_ex_delay            = 1;
       end
@@ -566,14 +569,17 @@ module cv32e40p_tracer
       if (wb_reg_we) begin
         `uvm_info(info_tag, $sformatf("WB: Reg WR %02d = 0x%08x", wb_reg_addr, wb_reg_wdata),
                   UVM_DEBUG);
+        // The LSU owns the WB port while a load waits there, a two-cycle APU result follows it
         if (!trace_ex_delay_is_null &&
             ((trace_ex_delay.is_load) ||
-             (trace_ex_delay.is_apu && apu_rvalid_i && !apu_singlecycle_i && !apu_multicycle_i)
+             (trace_ex_delay.is_apu && apu_rvalid_i && !apu_singlecycle_i && !apu_multicycle_i &&
+              (trace_wb_is_null || !trace_wb.is_load))
             )
            ) begin
           apply_reg_write(trace_ex_delay, wb_reg_addr, wb_reg_wdata);
           trace_ex_delay.got_regs_write = 1;
-        end else if (!trace_wb_is_null && !trace_wb.got_regs_write) begin
+        // A post-increment load writes rs1 in EX first, its rd still arrives here
+        end else if (!trace_wb_is_null && (!trace_wb.got_regs_write || trace_wb.is_load)) begin
           if (!trace_wb.is_load || (trace_wb.is_load && wb_valid)) begin
             apply_reg_write(trace_wb, wb_reg_addr, wb_reg_wdata);
             trace_wb.got_regs_write = 1;
@@ -607,7 +613,7 @@ module cv32e40p_tracer
     end
   end
 
-endmodule : cv32e40p_tracer
+endmodule : cv32e40px_tracer
 
 
 `endif  // CV32E40P_TRACE_EXECUTION
