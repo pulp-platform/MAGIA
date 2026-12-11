@@ -52,21 +52,21 @@ module idma_obi_ctrl_decoder
   localparam int unsigned ADDR_WIDTH = 32;
   localparam int unsigned DIRECTION_OFFSET = 32'h200;  // +0x200 for direction change
   
-    // Register offset definitions based on official reg32_3d spec
+  // Register offset definitions based on reg32_3d spec (MaxNumStreams = 2):
+  // status/next_id/done_id are 2-entry multiregs, user_high/user_low follow them.
   localparam logic [11:0] IDMA_CONFIG_OFFSET = 12'h0;
- 
+
   localparam logic [11:0] IDMA_STATUS_0_OFFSET = 12'h4;
   localparam logic [11:0] IDMA_STATUS_1_OFFSET = 12'h8;
-  localparam logic [11:0] IDMA_STATUS_2_OFFSET = 12'hc;
-  localparam logic [11:0] IDMA_STATUS_3_OFFSET = 12'h10;
-  
-  localparam logic [11:0] IDMA_NEXT_ID_0_OFFSET = 12'h44;
-  localparam logic [11:0] IDMA_NEXT_ID_1_OFFSET = 12'h48;
-  
-  localparam logic [11:0] IDMA_DONE_ID_0_OFFSET = 12'h84;
- 
-  localparam logic [11:0] IDMA_MULTICAST_MASK_OFFSET = 12'hc4;
-  localparam logic [11:0] IDMA_COLLECTIVE_SEL_OFFSET = 12'hc8;
+
+  localparam logic [11:0] IDMA_NEXT_ID_0_OFFSET = 12'hc;
+  localparam logic [11:0] IDMA_NEXT_ID_1_OFFSET = 12'h10;
+
+  localparam logic [11:0] IDMA_DONE_ID_0_OFFSET = 12'h14;
+  localparam logic [11:0] IDMA_DONE_ID_1_OFFSET = 12'h18;
+
+  localparam logic [11:0] IDMA_MULTICAST_MASK_OFFSET = 12'h1c; // user_high
+  localparam logic [11:0] IDMA_COLLECTIVE_SEL_OFFSET = 12'h20; // user_low
 
   localparam logic [11:0] IDMA_DST_ADDR_LOW_OFFSET = 12'hd0;
   localparam logic [11:0] IDMA_SRC_ADDR_LOW_OFFSET = 12'hd8;
@@ -110,12 +110,15 @@ module idma_obi_ctrl_decoder
   // Validate access: must be in address range AND at known register offset
   assign is_valid_access = is_address_in_range & (
                           (reg_offset == IDMA_CONFIG_OFFSET) |
-                          // Status registers (multireg 0x4-0x40, step 4)
-                          ((reg_offset >= 12'h4) & (reg_offset <= 12'h40) & ((reg_offset & 12'h3) == 12'h0)) |
-                          // Next ID registers (multireg 0x44-0x80, step 4)
-                          ((reg_offset >= 12'h44) & (reg_offset <= 12'h80) & ((reg_offset & 12'h3) == 12'h0)) |
-                          // Done ID registers (multireg 0x84-0xc0, step 4)
-                          ((reg_offset >= 12'h84) & (reg_offset <= 12'hc0) & ((reg_offset & 12'h3) == 12'h0)) |
+                          // Status registers (multireg 0x4-0x8)
+                          (reg_offset == IDMA_STATUS_0_OFFSET) |
+                          (reg_offset == IDMA_STATUS_1_OFFSET) |
+                          // Next ID registers (multireg 0xc-0x10)
+                          (reg_offset == IDMA_NEXT_ID_0_OFFSET) |
+                          (reg_offset == IDMA_NEXT_ID_1_OFFSET) |
+                          // Done ID registers (multireg 0x14-0x18)
+                          (reg_offset == IDMA_DONE_ID_0_OFFSET) |
+                          (reg_offset == IDMA_DONE_ID_1_OFFSET) |
                           // Configuration registers at specific skipto addresses
                           (reg_offset == IDMA_DST_ADDR_LOW_OFFSET) |
                           (reg_offset == IDMA_SRC_ADDR_LOW_OFFSET) |

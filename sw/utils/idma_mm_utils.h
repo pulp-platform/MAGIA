@@ -35,12 +35,13 @@
 #define IDMA_MM_BASE_AXI2OBI (IDMA_BASE)                      // direction=0, L2 to L1
 #define IDMA_MM_BASE_OBI2AXI (IDMA_BASE + IDMA_MM_DIRECTION_OFFSET) // direction=1, L1 to L2
 
+#define IDMA_MAX_STREAMS              (2)
 #define IDMA_CONF_OFFSET              (0x00)
 #define IDMA_STATUS_OFFSET            (0x04)
-#define IDMA_NEXT_ID_OFFSET           (0x44)
-#define IDMA_DONE_ID_OFFSET           (0x84)
-#define IDMA_MULTICAST_MASK_OFFSET    (0xc4)
-#define IDMA_COLLECTIVE_SEL_OFFSET    (0xc8)
+#define IDMA_NEXT_ID_OFFSET           (0x0C)
+#define IDMA_DONE_ID_OFFSET           (0x14)
+#define IDMA_MULTICAST_MASK_OFFSET    (0x1C)  // user_high
+#define IDMA_COLLECTIVE_SEL_OFFSET    (0x20)  // user_low
 #define IDMA_DST_ADDR_LOW_OFFSET      (0xD0)
 #define IDMA_SRC_ADDR_LOW_OFFSET      (0xD8)
 #define IDMA_LENGTH_LOW_OFFSET        (0xE0)
@@ -142,13 +143,13 @@ static inline void idma_mm_conf_default_dir(uint32_t is_l1_to_l2) {
 }
 
 static inline uint32_t idma_mm_is_busy_dir(uint32_t is_l1_to_l2, uint32_t stream_id) {
-    if (stream_id >= 16) return 0;
+    if (stream_id >= IDMA_MAX_STREAMS) return 0;
     uint32_t status = mmio32(IDMA_STATUS_ADDR(is_l1_to_l2, stream_id));
     return (status & IDMA_STATUS_BUSY_MASK) ? 1 : 0;
 }
 
 static inline uint32_t idma_mm_start_transfer_dir(uint32_t is_l1_to_l2, uint32_t stream_id) {
-    if (stream_id >= 16) return 0;
+    if (stream_id >= IDMA_MAX_STREAMS) return 0;
     uint32_t transfer_id = mmio32(IDMA_NEXT_ID_ADDR(is_l1_to_l2, stream_id));
     return transfer_id;
 }
@@ -162,7 +163,7 @@ static inline void idma_mm_set_collective_sel(uint32_t is_l1_to_l2, uint32_t col
 }
 
 static inline uint32_t idma_mm_get_done_id_dir(uint32_t is_l1_to_l2, uint32_t stream_id) {
-    if (stream_id >= 16) return 0;
+    if (stream_id >= IDMA_MAX_STREAMS) return 0;
     return mmio32(IDMA_DONE_ID_ADDR(is_l1_to_l2, stream_id));
 }
 
