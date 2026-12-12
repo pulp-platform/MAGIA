@@ -28,7 +28,7 @@ dependencies:
   redmule           : { git: "https://github.com/pulp-platform/redmule.git"           , version: 2.2.4                                }
   cv32e40px         : { git: "https://github.com/FondazioneChipsIT/cv32e40px.git"     , rev: 5253012fbf9d09e5d18e7cf516f2bedc73382a13 } # branch: lb/magia_cv32e40px
   spatz             : { git: "https://github.com/pulp-platform/spatz.git"             , rev: 3228a9077cb33b4ee235029e8fcace52ed327334 } # branch: lb/magia-spatz_cc
-  idma              : { git: "https://github.com/FondazioneChipsIT/iDMA.git"          , rev: 26ac2cd1c535851b14c9c508762203a180961cad } # branch: cc/mcast_magia
+  idma              : { git: "https://github.com/FondazioneChipsIT/iDMA.git"          , rev: 00970b2a8f443fbd4a82325b5437966cbef6ef09 } # branch: chips-it
   hwpe-stream       : { git: "https://github.com/pulp-platform/hwpe-stream.git"       , version: 1.6                                  }
   hwpe-ctrl         : { git: "https://github.com/pulp-platform/hwpe-ctrl.git"         , version: 3.1.1                                }
   hci               : { git: "https://github.com/pulp-platform/hci.git"               , version: 2.6.3                                }

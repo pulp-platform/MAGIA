@@ -169,8 +169,8 @@ packages:
     dependencies:
     - tech_cells_generic
   idma:
-    revision: 26ac2cd1c535851b14c9c508762203a180961cad
-    version: 0.6.4
+    revision: 00970b2a8f443fbd4a82325b5437966cbef6ef09
+    version: null
     source:
       Git: https://github.com/FondazioneChipsIT/iDMA.git
     dependencies:
