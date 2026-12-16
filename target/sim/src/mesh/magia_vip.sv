@@ -147,12 +147,12 @@ module magia_vip
 
   // Preload instruction cache subroutine
   task automatic inst_preload(input string image);
-    $readmemh(image, i_l2_mem.i_l2_mem.mem);
+    i_l2_mem.l2_preload(image);
   endtask: inst_preload
 
   // Preload data subroutine
   task automatic data_preload(input string image);
-    $readmemh(image, i_l2_mem.i_l2_mem.mem);
+    i_l2_mem.l2_preload(image);
   endtask: data_preload
 
   // The falling edge first: rst_n is high at power-up (see p_rst_gen), so
@@ -169,8 +169,8 @@ module magia_vip
     fetch_enable = 1'b0;
     boot_addr    = entry_addr;
     for (int i = 0; i < magia_tb_pkg::N_TILES; i++) begin
-      i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i]   = 8'h00;
-      i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i+1] = 8'h00;
+      i_l2_mem.l2_write8(32'hCCFF_0000 + 2*i,   8'h00);
+      i_l2_mem.l2_write8(32'hCCFF_0000 + 2*i+1, 8'h00);
     end
     #1000;
   endtask: init
@@ -189,15 +189,15 @@ module magia_vip
       tile_cnt = 0;
       //eoc = 1'b1;
       for (int i = 0; i < magia_tb_pkg::N_TILES; i++)
-        if (i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i+1][3] == 1'b1)
+        if (i_l2_mem.l2_read8(32'hCCFF_0000 + 2*i+1) & 8'h08)
           tile_cnt++;
       #10000;
     end while(tile_cnt<magia_tb_pkg::N_TILES);
     
     if(tile_cnt == magia_tb_pkg::N_TILES) begin
       for (int i = 0; i < magia_tb_pkg::N_TILES; i++) begin
-        if({i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i+1],i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i]} != 16'h800) begin
-            $display("TILE[%d] ERRORS: %d", i, {i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i+1],i_l2_mem.i_l2_mem.mem[32'hCCFF_0000 + 2*i]}[10:0]);
+        if({i_l2_mem.l2_read8(32'hCCFF_0000 + 2*i+1), i_l2_mem.l2_read8(32'hCCFF_0000 + 2*i)} != 16'h800) begin
+            $display("TILE[%d] ERRORS: %d", i, {i_l2_mem.l2_read8(32'hCCFF_0000 + 2*i+1), i_l2_mem.l2_read8(32'hCCFF_0000 + 2*i)}[10:0]);
             error++;
         end
       end
