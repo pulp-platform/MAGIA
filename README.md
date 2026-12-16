@@ -290,6 +290,15 @@ Shared/global map:
 | *L2*              | `0xC000_0000-0xFFFF_FFFF` | Global L2 window |
 | *Instructions*    | `0xCC00_0000-0xCC00_7FFF` | Instruction sub-region inside L2 |
 
+In simulation the L2 behind the West-side chimneys (`target/sim/src/mesh/magia_l2_mem_wrapper.sv`) is chosen with `l2_cfg` (Questa: `make vsim-scripts l2_cfg=<n>`, then rebuild):
+
+| `l2_cfg` | L2 | Notes |
+|----------|----|-------|
+| `1` | ideal `axi_sim_mem` + one FlooNoC router per row | The routers sit at x=0, chained North-South. Each L2 address range belongs to one row (`0xC...` row 0, ..., `0xF...` last row), so the L2 traffic of all rows meets in the router column: NoC collisions are simulated. |
+| `2` (default) | `memory_island`, 32 MiB | One narrow and one wide port per row, arbitrated per SRAM bank. It decodes only the low address bits, so the L2 window repeats every 32 MiB: code, data and Test End (`0xCC00_0000-0xCCFF_FFFF`) stay apart from the print writes (`0xFFFF_0000..`, seen as `0xCDFF_0000..`). |
+
+The Verilator flow (`make verilate ... l2_cfg=<n>`) builds the same two setups.
+
 An access to an unmapped address of the peripheral window gets an OBI error, and in simulation it stops the test.
 
 Software/test utility addresses (used by SW runtime and testbench VIP):

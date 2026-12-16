@@ -352,6 +352,17 @@ ifeq ($(atomics),1)
   common_defs += -D MAGIA_ATOMICS
 endif
 
+# 1) ideal axi_sim_mem + one FlooNoC router per mesh row (L2 traffic collides in the router column)
+# 2) memory_island, 32 MiB (the L2 window repeats every 32 MiB)
+l2_cfg ?= 2
+ifeq ($(l2_cfg),1)
+  bender_defs += -D MAGIA_L2_SIM_MEM -D MAGIA_L2_ROUTERS
+else ifeq ($(l2_cfg),2)
+  bender_defs += -D MAGIA_L2_MEM_SIZE=33554432
+else
+  $(error Unsupported l2_cfg=$(l2_cfg), must be 1 or 2)
+endif
+
 bender_targs += -t rtl
 bender_targs += -t test
 bender_targs += -t cv32e40px_include_tracer
