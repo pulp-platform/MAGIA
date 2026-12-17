@@ -22,13 +22,14 @@ EXCLUDED = {
     # need a tracer macro for an ID outside iDMA's stock set -- the rest use
     # `IDMA_TRACER_RW_AXI, which the checked-in header always defines.
     "tb_idma_generated.sv",
+    # Snitch L0 TLB testbench: its $unit class crashes the hierarchical model at start-up
+    "snitch_l0_tlb_tb.sv",
 }
 
 
 # Dependency sources replaced by the patched copy of the same name in --vendor-dir
 VENDORED = {
-    "cv32e40x_rvfi_sim_trace.sv",
-    "cv32e40x_wrapper.sv",
+    "cv32e40px_tracer.sv",
 }
 
 

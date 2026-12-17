@@ -54,16 +54,40 @@ module reqrsp64_to_obi32
   logic [3:0] be_32bit;
   assign be_32bit = upper_word_req ? reqrsp_req_i.q.strb[7:4] : reqrsp_req_i.q.strb[3:0];
   
+  logic [5:0] amo_atop;
+  logic       amo_we;    // Every AMO but LR writes memory
+
+  always_comb begin
+    amo_atop = 6'h00;
+    unique case (reqrsp_req_i.q.amo)
+      reqrsp_pkg::AMOSwap: amo_atop = 6'h21;
+      reqrsp_pkg::AMOAdd:  amo_atop = 6'h20;
+      reqrsp_pkg::AMOAnd:  amo_atop = 6'h2C;
+      reqrsp_pkg::AMOOr:   amo_atop = 6'h28;
+      reqrsp_pkg::AMOXor:  amo_atop = 6'h24;
+      reqrsp_pkg::AMOMax:  amo_atop = 6'h34;
+      reqrsp_pkg::AMOMaxu: amo_atop = 6'h3C;
+      reqrsp_pkg::AMOMin:  amo_atop = 6'h30;
+      reqrsp_pkg::AMOMinu: amo_atop = 6'h38;
+      reqrsp_pkg::AMOLR:   amo_atop = 6'h22;
+      reqrsp_pkg::AMOSC:   amo_atop = 6'h23;
+      default:             amo_atop = 6'h00;
+    endcase
+  end
+
+  assign amo_we = (reqrsp_req_i.q.amo != reqrsp_pkg::AMONone) &
+                  (reqrsp_req_i.q.amo != reqrsp_pkg::AMOLR);
+
   // OBI Request signals
   assign obi_req_o.req                  = reqrsp_req_i.q_valid;
   assign obi_req_o.a.addr               = reqrsp_req_i.q.addr;
-  assign obi_req_o.a.we                 = reqrsp_req_i.q.write;
+  assign obi_req_o.a.we                 = reqrsp_req_i.q.write | amo_we;
   assign obi_req_o.a.wdata              = wdata_32bit;
   assign obi_req_o.a.be                 = be_32bit;
   assign obi_req_o.a.aid                = '0;
   assign obi_req_o.a.a_optional.auser   = '0;
   assign obi_req_o.a.a_optional.wuser   = '0;
-  assign obi_req_o.a.a_optional.atop    = 6'h00;  // No atomics on this path
+  assign obi_req_o.a.a_optional.atop    = amo_atop;
   assign obi_req_o.a.a_optional.memtype = 2'b00;
   assign obi_req_o.a.a_optional.mid     = '0;
   assign obi_req_o.a.a_optional.prot    = 3'b000;
