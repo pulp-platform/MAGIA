@@ -543,7 +543,7 @@ MAGIA_NONFREE_SITE   ?= unibo
 GITLAB_CHIPSIT_STRING ?= ssh://git@gitlab.chips.it
 ifeq ($(MAGIA_NONFREE_SITE),chipsit)
 MAGIA_NONFREE_REMOTE ?= $(GITLAB_CHIPSIT_STRING)/digitalresearchline/chips-restricted/magia-nonfree.git
-MAGIA_NONFREE_COMMIT ?= a3992476fab440a6afd735d794557c26975c6a39
+MAGIA_NONFREE_COMMIT ?= fb7da52ad106ff93ceae6e0564df370a6344f9ac
 else ifeq ($(MAGIA_NONFREE_SITE),unibo)
 MAGIA_NONFREE_REMOTE ?= $(GITLAB_UNIBO_SSH_STRING)/magia/nonfree.git
 MAGIA_NONFREE_COMMIT ?= fb0ef126d17ba5bb94eeaf0d67d8aedce7f65bfa
