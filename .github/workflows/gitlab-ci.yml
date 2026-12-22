@@ -27,3 +27,20 @@ jobs:
           token: ${{ secrets.GITLAB_UNIBO_TOKEN }}
           poll-count: 1000
           poll-period: 60
+
+  # The same on the GitLab of Fondazione Chips-IT, which runs MAGIA with its own nonfree
+  # (MAGIA_NONFREE_SITE=chipsit, a CI variable of the mirror)
+  gitlab-ci-chipsit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 960
+    steps:
+      - name: Check Chips-IT GitLab CI
+        uses: pulp-platform/pulp-actions/gitlab-ci@v2.5.0
+        # Skip on forks or pull requests from forks due to missing secrets.
+        if: github.repository == 'pulp-platform/MAGIA' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        with:
+          domain: ${{ secrets.GITLAB_CHIPSIT_SERVER }}
+          repo: digitalresearchline/githubmirrors/magia
+          token: ${{ secrets.GITLABCHIPSITTOKEN }}
+          poll-count: 1000
+          poll-period: 60
