@@ -21,7 +21,9 @@
  * Minimal Boot ROM - only read TASKBIN_ADDR and jump
  */
 
-#define TASKBIN_ADDR 0x0000170C  // OBI slave ctrl exchange register
+#include "magia_addrmap.h"
+
+#define TASKBIN_ADDR (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x0C)  // OBI slave ctrl exchange register
 
   .section .text.bootrom
   .global _start

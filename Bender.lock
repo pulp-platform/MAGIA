@@ -186,6 +186,15 @@ packages:
     source:
       Git: https://github.com/pulp-platform/L2_tcdm_hybrid_interco.git
     dependencies: []
+  mailbox_unit:
+    revision: aa169bd4a4e1d736ce67a8ad08b5ddd922f06e60
+    version: 1.1.0
+    source:
+      Git: https://github.com/pulp-platform/mailbox_unit.git
+    dependencies:
+    - axi
+    - common_cells
+    - register_interface
   obi:
     revision: 528dc65303d5ffb02fbc254324c6b53eac0dd6e5
     version: null

@@ -18,10 +18,10 @@
 import numpy as np
 import sys
 
-# Default memory layout: main-core ELF at 0xCC000000.
+# Default memory layout: main-core ELF at 0x8C000000
 # Override with optional argv[4] (instr base) and argv[5] (data base)
-# for the PULP cluster-core ELF which lives at 0xC0000000 / 0xC0100000.
-DEFAULT_MEM_START  = 0xcc000000
+# for the PULP cluster-core ELF which lives at 0x80000000 / 0x80100000
+DEFAULT_MEM_START  = 0x8c000000
 DEFAULT_DATA_OFFSET = 0x10000  # data = instr_base + 0x10000 (main) or explicit
 
 if len(sys.argv) >= 5:

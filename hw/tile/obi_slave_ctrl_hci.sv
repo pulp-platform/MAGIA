@@ -45,8 +45,8 @@ module obi_slave_ctrl_hci
 
   localparam int unsigned IdxW = gen_idx_width(NumArb);
 
-  if (NumArb * 4 > HCI_CTRL_SIZE) begin : gen_window_error
-    $fatal(1, "obi_slave_ctrl_hci: NumArb registers do not fit in HCI_CTRL_SIZE");
+  if (NumArb * 4 > HCI_CTRL_ADDR_END - HCI_CTRL_ADDR_START) begin : gen_window_error
+    $fatal(1, "obi_slave_ctrl_hci: NumArb registers do not fit in the HCI control window");
   end
 
   logic [29:0]             word_off;  // From BaseAddr, in 32-bit words
@@ -121,5 +121,10 @@ module obi_slave_ctrl_hci
   assign obi_rsp_o.r.rid        = '0;
   assign obi_rsp_o.r.err        = err_q;
   assign obi_rsp_o.r.r_optional = '0;
+
+`ifndef SYNTHESIS
+  assert property (@(posedge clk_i) disable iff (!rst_ni) !err_d)
+    else $fatal(1, "obi_slave_ctrl_hci: access to unmapped control register 0x%08x", obi_req_i.a.addr);
+`endif
 
 endmodule : obi_slave_ctrl_hci

@@ -24,117 +24,70 @@
 module obi_slave_ctrl_coll
   import magia_tile_pkg::*;
 #(
-  parameter logic [31:0] BaseAddr  = magia_tile_pkg::COLL_CTRL_ADDR_START  // Base address for control registers
+  parameter logic [31:0] BaseAddr = magia_tile_pkg::COLL_CTRL_ADDR_START
 ) (
-  input  logic              clk_i,
-  input  logic              rst_ni,
-  
-  // OBI slave interface
-  input  core_obi_data_req_t    obi_req_i,
-  output core_obi_data_rsp_t    obi_rsp_o,
-  
-  // Control outputs
-  output logic[31:0]              collective_mask_o,
-  output logic[3:0]               collective_op_o
+  input  logic                clk_i,
+  input  logic                rst_ni,
+
+  input  core_obi_data_req_t  obi_req_i,
+  output core_obi_data_rsp_t  obi_rsp_o,
+
+  output logic [31:0]         collective_mask_o,
+  output logic [3:0]          collective_op_o
 );
 
-  // Register offsets
-  localparam logic [4:0] COLLECTIVE_MASK_OFFSET  = 5'h00;  // +0x00
-  localparam logic [4:0] COLLECTIVE_OP_OFFSET    = 5'h04;  // +0x04
+  localparam int unsigned RegAddrW = magia_coll_ctrl_reg_pkg::MAGIA_COLL_CTRL_REG_MIN_ADDR_WIDTH;
 
-  // Registers
-  logic [31:0] collective_mask_q;
-  logic [3:0] collective_op_q;
-  
-  // Response pipeline
-  logic        rvalid_q, rvalid_d;
-  logic [31:0] rdata_q, rdata_d;
-  
-  // Address decode (offset from base)
-  logic [4:0]  addr_offset;
-  logic        addr_valid;
-  
-  assign addr_offset = obi_req_i.a.addr[4:0];
-  
-  // Check if address is in valid range
-  assign addr_valid = (obi_req_i.a.addr >= BaseAddr) & 
-                      (obi_req_i.a.addr < (BaseAddr + 8));  // 2 registers * 4 bytes
-  
-  // Grant only if address is valid
-  assign obi_rsp_o.gnt = obi_req_i.req & addr_valid;
-  assign obi_rsp_o.r.err = 1'b0;
-  
-  // ============================================
-  // Register write logic (combinational)
-  // ============================================
-  logic[31:0]        collective_mask_d;
-  logic[3:0]        collective_op_d;
-  
-  always_comb begin
-    // Default: keep current values
-    collective_mask_d  = collective_mask_q;
-    collective_op_d   = collective_op_q;
+  logic                reg_req;
+  logic                reg_we;
+  logic [RegAddrW-1:0] reg_addr;
+  logic [31:0]         reg_wdata;
+  logic [31:0]         reg_biten;
+  logic [31:0]         reg_rdata;
+  logic                reg_rd_err;
+  logic                reg_wr_err;
 
-    // Update registers on write only if address is valid
-    if (obi_req_i.req && obi_req_i.a.we && addr_valid) begin
-      unique case (addr_offset)
-        COLLECTIVE_MASK_OFFSET: collective_mask_d  = obi_req_i.a.wdata;
-        COLLECTIVE_OP_OFFSET:   collective_op_d   = obi_req_i.a.wdata[3:0];
-        default: ;
-      endcase
-    end
-  end
-  
-  // ============================================
-  // Register sequential logic
-  // ============================================
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      collective_mask_q  <= 32'b0;
-      collective_op_q   <= 4'b0;
-    end else begin
-      collective_mask_q  <= collective_mask_d;
-      collective_op_q   <= collective_op_d;
-    end
-  end
-  
-  // ============================================
-  // OBI read response logic (combinational)
-  // ============================================
-  always_comb begin
-    rdata_d  = 32'h0;
-    rvalid_d = obi_req_i.req & addr_valid;
-    
-    if (obi_req_i.req && !obi_req_i.a.we && addr_valid) begin
-      unique case (addr_offset)
-        COLLECTIVE_MASK_OFFSET: rdata_d = collective_mask_q;
-        COLLECTIVE_OP_OFFSET:   rdata_d = {28'h0, collective_op_q};
-        default:                rdata_d = 32'hDEADBEEF;
-      endcase
-    end
-  end
-  
-  // ============================================
-  // OBI response sequential logic
-  // ============================================
-  always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      rvalid_q <= 1'b0;
-      rdata_q  <= 32'h0;
-    end else begin
-      rvalid_q <= rvalid_d;
-      rdata_q  <= rdata_d;
-    end
-  end
-  
-  // Output assignments
-  assign obi_rsp_o.rvalid = rvalid_q;
-  assign obi_rsp_o.r.rdata  = rdata_q;
-  assign obi_rsp_o.r.rid = obi_req_i.a.aid;
-  assign obi_rsp_o.r.r_optional = '0;
+  magia_coll_ctrl_reg_pkg::magia_coll_ctrl__out_t hw_out;
 
-  assign collective_mask_o = collective_mask_q;
-  assign collective_op_o  = collective_op_q;
-  
+  obi2reg #(
+    .BaseAddr  ( BaseAddr                                         ),
+    .RegSize   ( magia_coll_ctrl_reg_pkg::MAGIA_COLL_CTRL_REG_SIZE ),
+    .AddrWidth ( RegAddrW                                         )
+  ) i_obi2reg (
+    .clk_i        ( clk_i      ),
+    .rst_ni       ( rst_ni     ),
+    .obi_req_i    ( obi_req_i  ),
+    .obi_rsp_o    ( obi_rsp_o  ),
+    .reg_req_o    ( reg_req    ),
+    .reg_we_o     ( reg_we     ),
+    .reg_addr_o   ( reg_addr   ),
+    .reg_wdata_o  ( reg_wdata  ),
+    .reg_biten_o  ( reg_biten  ),
+    .reg_rdata_i  ( reg_rdata  ),
+    .reg_rd_err_i ( reg_rd_err ),
+    .reg_wr_err_i ( reg_wr_err )
+  );
 
-endmodule
+  magia_coll_ctrl_reg i_reg (
+    .clk                  ( clk_i      ),
+    .arst_n               ( rst_ni     ),
+    .s_cpuif_req          ( reg_req    ),
+    .s_cpuif_req_is_wr    ( reg_we     ),
+    .s_cpuif_addr         ( reg_addr   ),
+    .s_cpuif_wr_data      ( reg_wdata  ),
+    .s_cpuif_wr_biten     ( reg_biten  ),
+    // The block never stalls and answers in the cycle of the request
+    .s_cpuif_req_stall_wr (            ),
+    .s_cpuif_req_stall_rd (            ),
+    .s_cpuif_rd_ack       (            ),
+    .s_cpuif_rd_err       ( reg_rd_err ),
+    .s_cpuif_rd_data      ( reg_rdata  ),
+    .s_cpuif_wr_ack       (            ),
+    .s_cpuif_wr_err       ( reg_wr_err ),
+    .hwif_out             ( hw_out     )
+  );
+
+  assign collective_mask_o = hw_out.coll_mask.mask.value;
+  assign collective_op_o   = hw_out.coll_op.op.value;
+
+endmodule : obi_slave_ctrl_coll

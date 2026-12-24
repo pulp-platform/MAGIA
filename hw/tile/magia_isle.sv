@@ -111,7 +111,7 @@ module magia_isle
   localparam axi_pkg::xbar_cfg_t                AxiXbarCfg = magia_tile_pkg::gen_axi_xbar_cfg(TileCfg);
   localparam magia_tile_pkg::ctrl_map_t         CtrlMap    = magia_tile_pkg::gen_ctrl_map(TileCfg);
 
-  // NoC traffic never goes back out to the NoC: the xbar answers it with a DECERR
+  // NoC traffic never goes back out to the NoC
   localparam bit [AxiXbarCfg.NoSlvPorts-1:0][AxiXbarCfg.NoMstPorts-1:0] AxiConnectivity =
     ~((AxiXbarCfg.NoSlvPorts*AxiXbarCfg.NoMstPorts)'(1) << (magia_tile_pkg::AXI_SLV_EXT_IDX*AxiXbarCfg.NoMstPorts + AxiMst.ext));
 
@@ -150,6 +150,17 @@ module magia_isle
       (((CodeRegionSize & (CodeRegionSize - 1)) != 0) || ((CodeRegionBase & (CodeRegionSize - 1)) != 0))) begin: gen_code_region_err
     $fatal(1, "magia_isle: the code region 0x%0h+0x%0h is not a power of two aligned to its size",
            CodeRegionBase, CodeRegionSize);
+  end
+`endif
+
+`ifndef SYNTHESIS
+  // tile_l1_start_addr is compared with the upper address bits, and the 32-bit map ends with the L2
+  if ((magia_tile_pkg::TILE_WINDOW_BASE & (magia_tile_pkg::L1_TILE_OFFSET - 1)) != '0) begin: gen_err_window_align
+    $fatal(1, "magia_isle: TILE_WINDOW_BASE 0x%0h is not aligned to a tile window", magia_tile_pkg::TILE_WINDOW_BASE);
+  end
+  if (64'(magia_tile_pkg::TILE_WINDOW_BASE) + 64'(magia_pkg::N_TILES)*64'(magia_tile_pkg::L1_TILE_OFFSET) >
+      64'(magia_tile_pkg::L2_ADDR_START)) begin: gen_err_mesh_size
+    $fatal(1, "magia_isle: the windows of %0d tiles overlap the L2", magia_pkg::N_TILES);
   end
 `endif
 
@@ -201,22 +212,22 @@ module magia_isle
 /**             Tile Address Map Beginning            **/
 /*******************************************************/
 
-  // L1 is global: each tile owns the slot at mhartid*L1_TILE_OFFSET
+  // Mesh window of the tile, its L1 comes first; the stack above is only in the local alias
   logic[magia_pkg::ADDR_W-1:0] tile_l1_start_addr;
   logic[magia_pkg::ADDR_W-1:0] tile_l1_end_addr;
   logic[magia_pkg::ADDR_W-1:0] tile_event_unit_start_addr;
   logic[magia_pkg::ADDR_W-1:0] tile_event_unit_end_addr;
 
-  assign tile_l1_start_addr         = magia_tile_pkg::L1_ADDR_START       + mhartid_i*magia_tile_pkg::L1_TILE_OFFSET;
-  assign tile_l1_end_addr           = magia_tile_pkg::L1_ADDR_END         + mhartid_i*magia_tile_pkg::L1_TILE_OFFSET;
+  assign tile_l1_start_addr         = magia_tile_pkg::TILE_WINDOW_BASE + mhartid_i*magia_tile_pkg::L1_TILE_OFFSET;
+  assign tile_l1_end_addr           = tile_l1_start_addr + magia_tile_pkg::L1_SIZE;
   assign tile_event_unit_start_addr = magia_tile_pkg::CTRL_EU_ADDR_START;
   assign tile_event_unit_end_addr   = magia_tile_pkg::CTRL_EU_ADDR_END;
 
   // TCDM ranges of core data, idx 0 of every core data demux
   magia_tile_pkg::obi_xbar_rule_t [magia_tile_pkg::NUM_TCDM_RULES-1:0] tcdm_rules;
 
-  // Reserved and stack are a private alias, the same in every tile, the L1 is shifted per tile
-  assign tcdm_rules[0] = '{idx: 0, start_addr: magia_tile_pkg::RESERVED_ADDR_START, end_addr: magia_tile_pkg::STACK_ADDR_END};
+  // The alias covers the whole TCDM, stack included, at the same addresses in every tile
+  assign tcdm_rules[0] = '{idx: 0, start_addr: magia_tile_pkg::L1_ALIAS_ADDR_START, end_addr: magia_tile_pkg::STACK_ADDR_END};
   assign tcdm_rules[1] = '{idx: 0, start_addr: tile_l1_start_addr,                  end_addr: tile_l1_end_addr            };
 
 /*******************************************************/
@@ -501,40 +512,31 @@ module magia_isle
   assign obi_xbar_slv_req[ObiMgr.ext]                                 = ext_obi_data_req;
   assign ext_obi_data_rsp                                             = obi_xbar_slv_rsp[ObiMgr.ext];
 
-  localparam int unsigned RuleL2    = 0;
-  localparam int unsigned RuleL1    = 1;
-  localparam int unsigned RuleRes   = 2;
-  localparam int unsigned RuleStack = 3;
-  localparam int unsigned RuleCtrl      = 4;
-  localparam int unsigned RuleEu        = 5;
-  localparam int unsigned RuleCtrlHi    = 6;
-  localparam int unsigned RuleClusterEu = 7;
-
-  localparam logic [magia_pkg::ADDR_W-1:0] CtrlHiEnd = TileCfg.EnCluster ?
-      magia_tile_pkg::CLUSTER_EU_ADDR_START : magia_tile_pkg::TILE_PERIPH_ADDR_END;
+  localparam int unsigned RuleL1Alias     = 0;
+  localparam int unsigned RuleL1          = 1;
+  localparam int unsigned RuleCtrlData    = 2;
+  localparam int unsigned RuleCtrlCompute = 3;
+  localparam int unsigned RuleCtrlSync    = 4;
+  localparam int unsigned RuleEu          = 5;
+  localparam int unsigned RuleClusterEu   = 6;
 
   magia_tile_pkg::obi_xbar_rule_t[ObiSbr.num_rules-1:0]                        obi_xbar_rule;
   logic[ObiMgr.num_mgr-1:0]                                                    obi_xbar_en_default_idx;
   logic[ObiMgr.num_mgr-1:0][magia_tile_pkg::gen_idx_width(ObiSbr.num_sbr)-1:0] obi_xbar_default_idx;
 
-  assign obi_xbar_rule[RuleL2]    = '{idx: ObiSbr.l2,   start_addr: magia_tile_pkg::L2_ADDR_START,       end_addr: magia_tile_pkg::L2_ADDR_END         };
-  assign obi_xbar_rule[RuleL1]    = '{idx: ObiSbr.l1,   start_addr: tile_l1_start_addr,                  end_addr: tile_l1_end_addr                    };
-  assign obi_xbar_rule[RuleRes]   = '{idx: ObiSbr.l1,   start_addr: magia_tile_pkg::RESERVED_ADDR_START, end_addr: magia_tile_pkg::RESERVED_ADDR_END   };
-  assign obi_xbar_rule[RuleStack] = '{idx: ObiSbr.l1,   start_addr: magia_tile_pkg::STACK_ADDR_START,    end_addr: magia_tile_pkg::STACK_ADDR_END      };
-  // The control window is split around the Event Units: every address matches one rule
-  assign obi_xbar_rule[RuleCtrl]   = '{idx: ObiSbr.ctrl, start_addr: magia_tile_pkg::TILE_PERIPH_BASE, end_addr: tile_event_unit_start_addr          };
-  assign obi_xbar_rule[RuleEu]     = '{idx: ObiSbr.eu,   start_addr: tile_event_unit_start_addr,     end_addr: tile_event_unit_end_addr            };
-  assign obi_xbar_rule[RuleCtrlHi] = '{idx: ObiSbr.ctrl, start_addr: tile_event_unit_end_addr,       end_addr: CtrlHiEnd                            };
+  assign obi_xbar_rule[RuleL1Alias]     = '{idx: ObiSbr.l1,   start_addr: magia_tile_pkg::L1_ALIAS_ADDR_START,     end_addr: magia_tile_pkg::STACK_ADDR_END       };
+  assign obi_xbar_rule[RuleL1]          = '{idx: ObiSbr.l1,   start_addr: tile_l1_start_addr,                      end_addr: tile_l1_end_addr                     };
+  // One range for each control group, ctrl_demux answers the holes between its units with an error
+  assign obi_xbar_rule[RuleCtrlData]    = '{idx: ObiSbr.ctrl, start_addr: magia_tile_pkg::IDMA_CTRL_ADDR_START,    end_addr: magia_tile_pkg::HCI_CTRL_ADDR_END    };
+  assign obi_xbar_rule[RuleCtrlCompute] = '{idx: ObiSbr.ctrl, start_addr: magia_tile_pkg::CLUSTER_CTRL_ADDR_START, end_addr: magia_tile_pkg::REDMULE_CTRL_ADDR_END};
+  assign obi_xbar_rule[RuleCtrlSync]    = '{idx: ObiSbr.ctrl, start_addr: magia_tile_pkg::COLL_CTRL_ADDR_START,    end_addr: magia_tile_pkg::FSYNC_CTRL_ADDR_END  };
+  assign obi_xbar_rule[RuleEu]          = '{idx: ObiSbr.eu,   start_addr: tile_event_unit_start_addr,              end_addr: tile_event_unit_end_addr             };
 
   if (TileCfg.EnCluster) begin: gen_cluster_eu_rule
     assign obi_xbar_rule[RuleClusterEu] = '{idx: ObiSbr.cluster_eu, start_addr: magia_tile_pkg::CLUSTER_EU_ADDR_START, end_addr: magia_tile_pkg::CLUSTER_EU_ADDR_END};
-    if (magia_tile_pkg::CLUSTER_EU_ADDR_END != magia_tile_pkg::TILE_PERIPH_ADDR_END)
-    begin: gen_err_cluster_eu_not_last
-      $fatal(1, "magia_isle: peripherals after the cluster EU need a control rule above it");
-    end
   end
 
-  // Anything outside L1 and the peripheral window goes to the AXI crossbar
+  // Every other address goes to the AXI crossbar
   assign obi_xbar_en_default_idx = '1;
   assign obi_xbar_default_idx    = '0;
 
@@ -643,7 +645,7 @@ module magia_isle
   assign eu_events.other[11:0]  = '0;
   assign eu_events.other[22:13] = '0;
   assign eu_events.other[27:25] = '0;
-  assign eu_events.other[31:30] = '0;
+  assign eu_events.other[31]    = 1'b0;
 
   assign eu_core_busy = ~core_sleep_o;
 
@@ -793,7 +795,7 @@ module magia_isle
   // Subordinate ports: core instr/data, NoC, Spatz and cluster i$ (see AXI_SLV_*_IDX)
   magia_tile_pkg::axi_xbar_slv_req_t[magia_tile_pkg::AxiXbarNoSlvPorts-1:0] axi_xbar_slv_req;
   magia_tile_pkg::axi_xbar_slv_rsp_t[magia_tile_pkg::AxiXbarNoSlvPorts-1:0] axi_xbar_slv_rsp;
-  // Manager ports: ext, OBI crossbar and Spatz bootrom (see AxiMst)
+  // Manager ports: ext, OBI crossbar, mailbox and Spatz bootrom (see AxiMst)
   magia_pkg::axi_xbar_mst_req_t[AxiXbarCfg.NoMstPorts-1:0]                  axi_xbar_mst_req;
   magia_pkg::axi_xbar_mst_rsp_t[AxiXbarCfg.NoMstPorts-1:0]                  axi_xbar_mst_rsp;
 
@@ -804,25 +806,49 @@ module magia_isle
   assign core_axi_data_rsp                                        = axi_xbar_slv_rsp[magia_tile_pkg::AXI_SLV_CORE_DATA_IDX];
   assign axi_xbar_slv_req[magia_tile_pkg::AXI_SLV_CORE_INSTR_IDX] = core_l2_instr_req;
   assign core_l2_instr_rsp                                        = axi_xbar_slv_rsp[magia_tile_pkg::AXI_SLV_CORE_INSTR_IDX];
-  assign axi_xbar_slv_req[magia_tile_pkg::AXI_SLV_EXT_IDX]        = axi_narrow_slv_req_i;
-  assign axi_narrow_slv_rsp_o                                     = axi_xbar_slv_rsp[magia_tile_pkg::AXI_SLV_EXT_IDX];
+
+  // Collective writes arrive at the own page and land in the L1; its reads stay there and fault
+  logic[magia_pkg::ADDR_W-1:0] tile_coll_page_addr;
+  logic[magia_pkg::ADDR_W-1:0] axi_narrow_slv_aw_offset;
+  logic[magia_pkg::ADDR_W-1:0] axi_narrow_slv_aw_addr;
+
+  assign tile_coll_page_addr      = tile_l1_start_addr + magia_tile_pkg::COLL_PAGE_OFFSET;
+  assign axi_narrow_slv_aw_offset = axi_narrow_slv_req_i.aw.addr - tile_coll_page_addr;
+  assign axi_narrow_slv_aw_addr   = (axi_narrow_slv_aw_offset < magia_tile_pkg::COLL_PAGE_SIZE) ?
+                                    tile_l1_start_addr + magia_tile_pkg::COLL_L1_OFFSET + axi_narrow_slv_aw_offset :
+                                    axi_narrow_slv_req_i.aw.addr;
+
+  axi_modify_address #(
+    .slv_req_t  ( magia_tile_pkg::axi_xbar_slv_req_t ),
+    .mst_addr_t ( logic[magia_pkg::ADDR_W-1:0]       ),
+    .mst_req_t  ( magia_tile_pkg::axi_xbar_slv_req_t ),
+    .axi_resp_t ( magia_tile_pkg::axi_xbar_slv_rsp_t )
+  ) i_coll_page_modify_address (
+    .slv_req_i     ( axi_narrow_slv_req_i                              ),
+    .slv_resp_o    ( axi_narrow_slv_rsp_o                              ),
+    .mst_aw_addr_i ( axi_narrow_slv_aw_addr                            ),
+    .mst_ar_addr_i ( axi_narrow_slv_req_i.ar.addr                      ),
+    .mst_req_o     ( axi_xbar_slv_req[magia_tile_pkg::AXI_SLV_EXT_IDX] ),
+    .mst_resp_i    ( axi_xbar_slv_rsp[magia_tile_pkg::AXI_SLV_EXT_IDX] )
+  );
 
   // Only non-NoC destinations need a rule: L2, other tiles and collectives take the default
   assign axi_xbar_rule[0] = '{idx: AxiMst.obi, start_addr: tile_l1_start_addr, end_addr: tile_l1_end_addr};
+  assign axi_xbar_rule[1] = '{idx: AxiMst.mailbox, start_addr: tile_l1_start_addr + magia_tile_pkg::MAILBOX_OFFSET, end_addr: tile_l1_start_addr + magia_tile_pkg::MAILBOX_OFFSET + magia_tile_pkg::MAILBOX_SIZE};
   if (TileCfg.EnSpatzCC) begin: gen_axi_bootrom_rule
-    assign axi_xbar_rule[1] = '{idx: AxiMst.bootrom, start_addr: magia_tile_pkg::SPATZ_BOOT_ADDR, end_addr: magia_tile_pkg::SPATZ_BOOT_ADDR + magia_tile_pkg::SPATZ_BOOTROM_SIZE};
+    assign axi_xbar_rule[2] = '{idx: AxiMst.bootrom, start_addr: magia_tile_pkg::SPATZ_BOOT_ADDR, end_addr: magia_tile_pkg::SPATZ_BOOT_ADDR + magia_tile_pkg::SPATZ_BOOTROM_SIZE};
   end
 
-  // Other tiles and unmapped addresses go to the NoC; AxiConnectivity stops NoC traffic looping
-  assign en_default_mst_port = '1;
+  // The rest leaves through collective_gen, which stops what is not mapped; NoC traffic gets a decode error
+  assign en_default_mst_port = ~(AxiXbarCfg.NoSlvPorts'(1) << magia_tile_pkg::AXI_SLV_EXT_IDX);
 
 `ifndef SYNTHESIS
   for (genvar i = 0; i < AxiXbarCfg.NoSlvPorts; i++) begin: gen_decerr_assert
     assert property (@(posedge sys_clk) disable iff (!rst_ni)
-      !(axi_xbar_slv_rsp[i].b_valid && axi_xbar_slv_rsp[i].b.resp == axi_pkg::RESP_DECERR))
+      !(axi_xbar_slv_rsp[i].b_valid && axi_xbar_slv_rsp[i].b.resp[1]))
       else $fatal(1, "magia_isle: write to unmapped address from AXI port %0d (axi_xbar_slv_idx_e)", i);
     assert property (@(posedge sys_clk) disable iff (!rst_ni)
-      !(axi_xbar_slv_rsp[i].r_valid && axi_xbar_slv_rsp[i].r.resp == axi_pkg::RESP_DECERR))
+      !(axi_xbar_slv_rsp[i].r_valid && axi_xbar_slv_rsp[i].r.resp[1]))
       else $fatal(1, "magia_isle: read from unmapped address from AXI port %0d (axi_xbar_slv_idx_e)", i);
   end
 `endif
@@ -858,23 +884,61 @@ module magia_isle
     .default_mst_port_i    ( '0                  )
   );
 
-  // Writes to the collective window get the mask and op from the collective registers
-  if (TileCfg.EnCollective) begin: gen_collective_gen
-    collective_gen i_coll_gen (
-      .clk_i             ( sys_clk                      ),
-      .rst_ni            ( rst_ni                       ),
-      .collective_mask_i ( collective_mask              ),
-      .collective_op_i   ( collective_op                ),
-      .data_req_i        ( axi_xbar_mst_req[AxiMst.ext] ),
-      .data_req_o        ( axi_narrow_mst_req_o         )
-    );
-  end else begin: gen_no_collective_gen
-    assign axi_narrow_mst_req_o = axi_xbar_mst_req[AxiMst.ext];
-  end
+  // Without collectives the operation is always Unicast and the page only faults
+  collective_gen i_coll_gen (
+    .clk_i             ( sys_clk                      ),
+    .rst_ni            ( rst_ni                       ),
+    .test_mode_i       ( test_mode_i                  ),
+    .tile_base_i       ( tile_l1_start_addr           ),
+    .collective_mask_i ( collective_mask              ),
+    .collective_op_i   ( collective_op                ),
+    .slv_req_i         ( axi_xbar_mst_req[AxiMst.ext] ),
+    .slv_rsp_o         ( axi_xbar_mst_rsp[AxiMst.ext] ),
+    .mst_req_o         ( axi_narrow_mst_req_o         ),
+    .mst_rsp_i         ( axi_narrow_mst_rsp_i         )
+  );
 
-  assign axi_xbar_mst_rsp[AxiMst.ext] = axi_narrow_mst_rsp_i;
+  // Mailbox, reachable from this tile and from every other one
+  magia_tile_pkg::mailbox_axi_lite_req_t mailbox_req;
+  magia_tile_pkg::mailbox_axi_lite_rsp_t mailbox_rsp;
 
-  // Remote accesses to this tile's L1 and reserved region reach the OBI crossbar
+  axi_to_axi_lite #(
+    .AxiAddrWidth    ( magia_pkg::ADDR_W                      ),
+    .AxiDataWidth    ( magia_pkg::DATA_W                      ),
+    .AxiIdWidth      ( magia_pkg::AXI_NOC_ID_W                ),
+    .AxiUserWidth    ( magia_pkg::AXI_NOC_U_W                 ),
+    .AxiMaxWriteTxns ( 1                                      ),
+    .AxiMaxReadTxns  ( 1                                      ),
+    .FallThrough     ( 1'b0                                   ),
+    .full_req_t      ( magia_pkg::axi_xbar_mst_req_t          ),
+    .full_resp_t     ( magia_pkg::axi_xbar_mst_rsp_t          ),
+    .lite_req_t      ( magia_tile_pkg::mailbox_axi_lite_req_t ),
+    .lite_resp_t     ( magia_tile_pkg::mailbox_axi_lite_rsp_t )
+  ) i_mailbox_axi2lite (
+    .clk_i      ( sys_clk                          ),
+    .rst_ni     ( rst_ni                           ),
+    .test_i     ( test_mode_i                      ),
+    .slv_req_i  ( axi_xbar_mst_req[AxiMst.mailbox] ),
+    .slv_resp_o ( axi_xbar_mst_rsp[AxiMst.mailbox] ),
+    .mst_req_o  ( mailbox_req                      ),
+    .mst_resp_i ( mailbox_rsp                      )
+  );
+
+  axi_lite_mailbox_unit #(
+    .AXI_ADDR_WIDTH  ( magia_pkg::ADDR_W                      ),
+    .axi_lite_req_t  ( magia_tile_pkg::mailbox_axi_lite_req_t ),
+    .axi_lite_resp_t ( magia_tile_pkg::mailbox_axi_lite_rsp_t ),
+    .NumMbox         ( 1                                      )
+  ) i_mailbox (
+    .clk_i          ( sys_clk                                               ),
+    .rst_ni         ( rst_ni                                                ),
+    .axi_lite_req_i ( mailbox_req                                           ),
+    .axi_lite_rsp_o ( mailbox_rsp                                           ),
+    .snd_irq_o      (                                                       ),
+    .rcv_irq_o      ( eu_events.other[magia_tile_pkg::EU_OTHER_MAILBOX_RCV] )
+  );
+
+  // Remote accesses to this tile's L1 reach the OBI crossbar
   logic[magia_tile_pkg::AID_WIDTH-1:0]   axi2obi_req_write_aid;
   logic[magia_tile_pkg::AUSER_WIDTH-1:0] axi2obi_req_write_auser;
   logic[magia_tile_pkg::WUSER_WIDTH-1:0] axi2obi_req_write_wuser;
@@ -1106,6 +1170,23 @@ module magia_isle
   );
 
 `ifndef SYNTHESIS
+  // The HCI drops the upper address bits: an address outside the TCDM would alias into it
+  for (genvar i = 0; i < NumHciCore; i++) begin: gen_hci_core_addr_assert
+    assert property (@(posedge sys_clk) disable iff (!rst_ni)
+      hci_core_if[i].req |-> is_tcdm_addr(hci_core_if[i].add, tile_l1_start_addr))
+      else $fatal(1, "magia_isle: HCI core port %0d outside the TCDM at 0x%08x", i, hci_core_if[i].add);
+  end
+  for (genvar i = 0; i < NumDma; i++) begin: gen_hci_dma_addr_assert
+    assert property (@(posedge sys_clk) disable iff (!rst_ni)
+      hci_dma_if[i].req |-> is_tcdm_addr(hci_dma_if[i].add, tile_l1_start_addr))
+      else $fatal(1, "magia_isle: iDMA port %0d outside the TCDM at 0x%08x", i, hci_dma_if[i].add);
+  end
+  if (TileCfg.EnRedMule) begin: gen_hci_redmule_addr_assert
+    assert property (@(posedge sys_clk) disable iff (!rst_ni)
+      hci_redmule_if[0].req |-> is_tcdm_addr(hci_redmule_if[0].add, tile_l1_start_addr))
+      else $fatal(1, "magia_isle: RedMulE outside the TCDM at 0x%08x", hci_redmule_if[0].add);
+  end
+
   // spatz_tcdm_addr_t is sized from the package-level L1 geometry, shared by all tiles
   if (TileCfg.EnSpatzCC &&
       $clog2(NumMemBanks * NumWordsBank * magia_pkg::DATA_W / 8) > magia_tile_pkg::SPATZ_TCDM_ADDR_WIDTH) begin: gen_err_spatz_tcdm_addr_w
@@ -1119,6 +1200,54 @@ module magia_isle
 /*******************************************************/
 /**                   iDMA Beginning                  **/
 /*******************************************************/
+
+  // The wide NoC only reaches the L1 of the tiles and the L2
+  magia_tile_pkg::idma_axi_req_t idma_axi_req_out;
+  magia_tile_pkg::idma_axi_rsp_t idma_axi_rsp_out;
+  magia_tile_pkg::idma_axi_req_t idma_axi_req_in;
+  magia_tile_pkg::idma_axi_rsp_t idma_axi_rsp_in;
+
+  axi_err_gate #(
+    .AxiIdWidth ( magia_tile_pkg::iDMA_AxiIdWidth    ),
+    .MaxTrans   ( magia_tile_pkg::AxiXbarMaxMstTrans ),
+    .ATOPs      ( 1'b0                               ),
+    .axi_req_t  ( magia_tile_pkg::idma_axi_req_t     ),
+    .axi_rsp_t  ( magia_tile_pkg::idma_axi_rsp_t     )
+  ) i_axi_wide_out_gate (
+    .clk_i       ( sys_clk                                                                 ),
+    .rst_ni      ( rst_ni                                                                  ),
+    .test_mode_i ( test_mode_i                                                             ),
+    .aw_err_i    ( ~(is_l2_addr(idma_axi_req_out.aw.addr) | is_mesh_l1_addr(idma_axi_req_out.aw.addr)) ),
+    .ar_err_i    ( ~(is_l2_addr(idma_axi_req_out.ar.addr) | is_mesh_l1_addr(idma_axi_req_out.ar.addr)) ),
+    .slv_req_i   ( idma_axi_req_out                                                        ),
+    .slv_rsp_o   ( idma_axi_rsp_out                                                        ),
+    .mst_req_o   ( axi_wide_mst_req_o                                                      ),
+    .mst_rsp_i   ( axi_wide_mst_rsp_i                                                      )
+  );
+
+  axi_err_gate #(
+    .AxiIdWidth ( magia_tile_pkg::iDMA_AxiIdWidth    ),
+    .MaxTrans   ( magia_tile_pkg::AxiXbarMaxMstTrans ),
+    .ATOPs      ( 1'b0                               ),
+    .axi_req_t  ( magia_tile_pkg::idma_axi_req_t     ),
+    .axi_rsp_t  ( magia_tile_pkg::idma_axi_rsp_t     )
+  ) i_axi_wide_in_gate (
+    .clk_i       ( sys_clk                                                              ),
+    .rst_ni      ( rst_ni                                                               ),
+    .test_mode_i ( test_mode_i                                                          ),
+    .aw_err_i    ( (axi_wide_slv_req_i.aw.addr - tile_l1_start_addr) >= magia_tile_pkg::L1_SIZE ),
+    .ar_err_i    ( (axi_wide_slv_req_i.ar.addr - tile_l1_start_addr) >= magia_tile_pkg::L1_SIZE ),
+    .slv_req_i   ( axi_wide_slv_req_i                                                   ),
+    .slv_rsp_o   ( axi_wide_slv_rsp_o                                                   ),
+    .mst_req_o   ( idma_axi_req_in                                                      ),
+    .mst_rsp_i   ( idma_axi_rsp_in                                                      )
+  );
+
+`ifndef SYNTHESIS
+  assert property (@(posedge sys_clk) disable iff (!rst_ni)
+    !((idma_axi_rsp_out.b_valid && idma_axi_rsp_out.b.resp[1]) || (idma_axi_rsp_out.r_valid && idma_axi_rsp_out.r.resp[1])))
+    else $fatal(1, "magia_isle: iDMA access to an unmapped address on the wide NoC");
+`endif
 
   // "out": L1 to NoC, "in": NoC to L1
   magia_tile_pkg::idma_axi_req_t idma_axi_read_req_out;
@@ -1184,8 +1313,8 @@ module magia_isle
     .slv_read_resp_o  ( idma_axi_read_rsp_out  ),
     .slv_write_req_i  ( idma_axi_write_req_out ),
     .slv_write_resp_o ( idma_axi_write_rsp_out ),
-    .mst_req_o        ( axi_wide_mst_req_o     ),
-    .mst_resp_i       ( axi_wide_mst_rsp_i     )
+    .mst_req_o        ( idma_axi_req_out       ),
+    .mst_resp_i       ( idma_axi_rsp_out       )
   );
 
   magia_tile_pkg::idma_axi_req_t idma_axi_read_req_in;
@@ -1203,8 +1332,8 @@ module magia_isle
   ) i_axi_rw_split (
     .clk_i            ( sys_clk               ),
     .rst_ni           ( rst_ni                ),
-    .slv_req_i        ( axi_wide_slv_req_i    ),
-    .slv_resp_o       ( axi_wide_slv_rsp_o    ),
+    .slv_req_i        ( idma_axi_req_in       ),
+    .slv_resp_o       ( idma_axi_rsp_in       ),
     .mst_read_req_o   ( idma_axi_read_req_in  ),
     .mst_read_resp_i  ( idma_axi_read_rsp_in  ),
     .mst_write_req_o  ( idma_axi_write_req_in ),

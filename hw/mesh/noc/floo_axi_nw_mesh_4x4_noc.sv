@@ -102,65 +102,65 @@ typedef struct packed {
 
 localparam sam_rule_t[SamNumRules-1:0] Sam = '{
 '{    idx: '{x: 0, y: 3, port_id: 0},
-    start_addr: 32'hf0000000,
-    end_addr: 32'hffffffff},// L23
-'{    idx: '{x: 0, y: 2, port_id: 0},
     start_addr: 32'he0000000,
-    end_addr: 32'hf0000000},// L22
-'{    idx: '{x: 0, y: 1, port_id: 0},
-    start_addr: 32'hd0000000,
-    end_addr: 32'he0000000},// L21
-'{    idx: '{x: 0, y: 0, port_id: 0},
+    end_addr: 32'h00000000},// L23
+'{    idx: '{x: 0, y: 2, port_id: 0},
     start_addr: 32'hc0000000,
-    end_addr: 32'hd0000000},// L20
+    end_addr: 32'he0000000},// L22
+'{    idx: '{x: 0, y: 1, port_id: 0},
+    start_addr: 32'ha0000000,
+    end_addr: 32'hc0000000},// L21
+'{    idx: '{x: 0, y: 0, port_id: 0},
+    start_addr: 32'h80000000,
+    end_addr: 32'ha0000000},// L20
 '{    idx: '{x: 7, y: 3, port_id: 0},
-    start_addr: 32'h00f00000,
-    end_addr: 32'h01000000},// MagiaTileX3Y3
+    start_addr: 32'h21e00000,
+    end_addr: 32'h22000000},// MagiaTileX3Y3
 '{    idx: '{x: 6, y: 3, port_id: 0},
-    start_addr: 32'h00e00000,
-    end_addr: 32'h00f00000},// MagiaTileX2Y3
+    start_addr: 32'h21c00000,
+    end_addr: 32'h21e00000},// MagiaTileX2Y3
 '{    idx: '{x: 5, y: 3, port_id: 0},
-    start_addr: 32'h00d00000,
-    end_addr: 32'h00e00000},// MagiaTileX1Y3
+    start_addr: 32'h21a00000,
+    end_addr: 32'h21c00000},// MagiaTileX1Y3
 '{    idx: '{x: 4, y: 3, port_id: 0},
-    start_addr: 32'h00c00000,
-    end_addr: 32'h00d00000},// MagiaTileX0Y3
+    start_addr: 32'h21800000,
+    end_addr: 32'h21a00000},// MagiaTileX0Y3
 '{    idx: '{x: 7, y: 2, port_id: 0},
-    start_addr: 32'h00b00000,
-    end_addr: 32'h00c00000},// MagiaTileX3Y2
+    start_addr: 32'h21600000,
+    end_addr: 32'h21800000},// MagiaTileX3Y2
 '{    idx: '{x: 6, y: 2, port_id: 0},
-    start_addr: 32'h00a00000,
-    end_addr: 32'h00b00000},// MagiaTileX2Y2
+    start_addr: 32'h21400000,
+    end_addr: 32'h21600000},// MagiaTileX2Y2
 '{    idx: '{x: 5, y: 2, port_id: 0},
-    start_addr: 32'h00900000,
-    end_addr: 32'h00a00000},// MagiaTileX1Y2
+    start_addr: 32'h21200000,
+    end_addr: 32'h21400000},// MagiaTileX1Y2
 '{    idx: '{x: 4, y: 2, port_id: 0},
-    start_addr: 32'h00800000,
-    end_addr: 32'h00900000},// MagiaTileX0Y2
+    start_addr: 32'h21000000,
+    end_addr: 32'h21200000},// MagiaTileX0Y2
 '{    idx: '{x: 7, y: 1, port_id: 0},
-    start_addr: 32'h00700000,
-    end_addr: 32'h00800000},// MagiaTileX3Y1
+    start_addr: 32'h20e00000,
+    end_addr: 32'h21000000},// MagiaTileX3Y1
 '{    idx: '{x: 6, y: 1, port_id: 0},
-    start_addr: 32'h00600000,
-    end_addr: 32'h00700000},// MagiaTileX2Y1
+    start_addr: 32'h20c00000,
+    end_addr: 32'h20e00000},// MagiaTileX2Y1
 '{    idx: '{x: 5, y: 1, port_id: 0},
-    start_addr: 32'h00500000,
-    end_addr: 32'h00600000},// MagiaTileX1Y1
+    start_addr: 32'h20a00000,
+    end_addr: 32'h20c00000},// MagiaTileX1Y1
 '{    idx: '{x: 4, y: 1, port_id: 0},
-    start_addr: 32'h00400000,
-    end_addr: 32'h00500000},// MagiaTileX0Y1
+    start_addr: 32'h20800000,
+    end_addr: 32'h20a00000},// MagiaTileX0Y1
 '{    idx: '{x: 7, y: 0, port_id: 0},
-    start_addr: 32'h00300000,
-    end_addr: 32'h00400000},// MagiaTileX3Y0
+    start_addr: 32'h20600000,
+    end_addr: 32'h20800000},// MagiaTileX3Y0
 '{    idx: '{x: 6, y: 0, port_id: 0},
-    start_addr: 32'h00200000,
-    end_addr: 32'h00300000},// MagiaTileX2Y0
+    start_addr: 32'h20400000,
+    end_addr: 32'h20600000},// MagiaTileX2Y0
 '{    idx: '{x: 5, y: 0, port_id: 0},
-    start_addr: 32'h00100000,
-    end_addr: 32'h00200000},// MagiaTileX1Y0
+    start_addr: 32'h20200000,
+    end_addr: 32'h20400000},// MagiaTileX1Y0
 '{    idx: '{x: 4, y: 0, port_id: 0},
-    start_addr: 32'h00000000,
-    end_addr: 32'h00100000} // MagiaTileX0Y0
+    start_addr: 32'h20000000,
+    end_addr: 32'h20200000} // MagiaTileX0Y0
 
 };
 
@@ -188,167 +188,167 @@ localparam collective_sam_rule_t[CollectiveSamNumRules-1:0] CollectiveSam = '{
 '{    idx: '{    id: '{x: 0, y: 3, port_id: 0},
     mask_x: '{    default: '0},
     mask_y: '{    default: '0}},
-    start_addr: 32'hf0000000,
-    end_addr: 32'hffffffff},// L23
+    start_addr: 32'he0000000,
+    end_addr: 32'h00000000},// L23
 '{    idx: '{    id: '{x: 0, y: 2, port_id: 0},
     mask_x: '{    default: '0},
     mask_y: '{    default: '0}},
-    start_addr: 32'he0000000,
-    end_addr: 32'hf0000000},// L22
+    start_addr: 32'hc0000000,
+    end_addr: 32'he0000000},// L22
 '{    idx: '{    id: '{x: 0, y: 1, port_id: 0},
     mask_x: '{    default: '0},
     mask_y: '{    default: '0}},
-    start_addr: 32'hd0000000,
-    end_addr: 32'he0000000},// L21
+    start_addr: 32'ha0000000,
+    end_addr: 32'hc0000000},// L21
 '{    idx: '{    id: '{x: 0, y: 0, port_id: 0},
     mask_x: '{    default: '0},
     mask_y: '{    default: '0}},
-    start_addr: 32'hc0000000,
-    end_addr: 32'hd0000000},// L20
+    start_addr: 32'h80000000,
+    end_addr: 32'ha0000000},// L20
 '{    idx: '{    id: '{x: 7, y: 3, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00f00000,
-    end_addr: 32'h01000000},// MagiaTileX3Y3
+    start_addr: 32'h21e00000,
+    end_addr: 32'h22000000},// MagiaTileX3Y3
 '{    idx: '{    id: '{x: 6, y: 3, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00e00000,
-    end_addr: 32'h00f00000},// MagiaTileX2Y3
+    start_addr: 32'h21c00000,
+    end_addr: 32'h21e00000},// MagiaTileX2Y3
 '{    idx: '{    id: '{x: 5, y: 3, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00d00000,
-    end_addr: 32'h00e00000},// MagiaTileX1Y3
+    start_addr: 32'h21a00000,
+    end_addr: 32'h21c00000},// MagiaTileX1Y3
 '{    idx: '{    id: '{x: 4, y: 3, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00c00000,
-    end_addr: 32'h00d00000},// MagiaTileX0Y3
+    start_addr: 32'h21800000,
+    end_addr: 32'h21a00000},// MagiaTileX0Y3
 '{    idx: '{    id: '{x: 7, y: 2, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00b00000,
-    end_addr: 32'h00c00000},// MagiaTileX3Y2
+    start_addr: 32'h21600000,
+    end_addr: 32'h21800000},// MagiaTileX3Y2
 '{    idx: '{    id: '{x: 6, y: 2, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00a00000,
-    end_addr: 32'h00b00000},// MagiaTileX2Y2
+    start_addr: 32'h21400000,
+    end_addr: 32'h21600000},// MagiaTileX2Y2
 '{    idx: '{    id: '{x: 5, y: 2, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00900000,
-    end_addr: 32'h00a00000},// MagiaTileX1Y2
+    start_addr: 32'h21200000,
+    end_addr: 32'h21400000},// MagiaTileX1Y2
 '{    idx: '{    id: '{x: 4, y: 2, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00800000,
-    end_addr: 32'h00900000},// MagiaTileX0Y2
+    start_addr: 32'h21000000,
+    end_addr: 32'h21200000},// MagiaTileX0Y2
 '{    idx: '{    id: '{x: 7, y: 1, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00700000,
-    end_addr: 32'h00800000},// MagiaTileX3Y1
+    start_addr: 32'h20e00000,
+    end_addr: 32'h21000000},// MagiaTileX3Y1
 '{    idx: '{    id: '{x: 6, y: 1, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00600000,
-    end_addr: 32'h00700000},// MagiaTileX2Y1
+    start_addr: 32'h20c00000,
+    end_addr: 32'h20e00000},// MagiaTileX2Y1
 '{    idx: '{    id: '{x: 5, y: 1, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00500000,
-    end_addr: 32'h00600000},// MagiaTileX1Y1
+    start_addr: 32'h20a00000,
+    end_addr: 32'h20c00000},// MagiaTileX1Y1
 '{    idx: '{    id: '{x: 4, y: 1, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00400000,
-    end_addr: 32'h00500000},// MagiaTileX0Y1
+    start_addr: 32'h20800000,
+    end_addr: 32'h20a00000},// MagiaTileX0Y1
 '{    idx: '{    id: '{x: 7, y: 0, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00300000,
-    end_addr: 32'h00400000},// MagiaTileX3Y0
+    start_addr: 32'h20600000,
+    end_addr: 32'h20800000},// MagiaTileX3Y0
 '{    idx: '{    id: '{x: 6, y: 0, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00200000,
-    end_addr: 32'h00300000},// MagiaTileX2Y0
+    start_addr: 32'h20400000,
+    end_addr: 32'h20600000},// MagiaTileX2Y0
 '{    idx: '{    id: '{x: 5, y: 0, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00100000,
-    end_addr: 32'h00200000},// MagiaTileX1Y0
+    start_addr: 32'h20200000,
+    end_addr: 32'h20400000},// MagiaTileX1Y0
 '{    idx: '{    id: '{x: 4, y: 0, port_id: 0},
-    mask_x: '{    offset: 20,
+    mask_x: '{    offset: 21,
     len: 2,
     base_id: 4},
-    mask_y: '{    offset: 22,
+    mask_y: '{    offset: 23,
     len: 2,
     base_id: 0}},
-    start_addr: 32'h00000000,
-    end_addr: 32'h00100000} // MagiaTileX0Y0
+    start_addr: 32'h20000000,
+    end_addr: 32'h20200000} // MagiaTileX0Y0
 
 };
 
@@ -482,3 +482,4 @@ localparam axi_cfg_t AxiCfgW = '{    AddrWidth: 32,
 
 
 endpackage
+

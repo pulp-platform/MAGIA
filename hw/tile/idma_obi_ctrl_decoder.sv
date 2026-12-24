@@ -46,7 +46,7 @@ module idma_obi_ctrl_decoder
 
   // Address decode parameters - use parametric base address and size
   localparam logic [magia_pkg::ADDR_W-1:0] IDMA_BASE_ADDR = magia_tile_pkg::IDMA_CTRL_ADDR_START;
-  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_SIZE      = magia_tile_pkg::IDMA_CTRL_SIZE;
+  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_SIZE      = magia_tile_pkg::IDMA_CTRL_ADDR_END - magia_tile_pkg::IDMA_CTRL_ADDR_START;
   localparam logic [magia_pkg::ADDR_W-1:0] IDMA_END_ADDR  = magia_tile_pkg::IDMA_CTRL_ADDR_END;
   
   localparam int unsigned ADDR_WIDTH = 32;
@@ -87,9 +87,10 @@ module idma_obi_ctrl_decoder
   idma_fe_reg_rsp_t selected_idma_rsp;
 
   logic              obi_gnt;
+  logic              obi_err;
   logic              rvalid_q;
   logic [DATA_W-1:0] rdata_q;
-  logic              err_q;
+  logic              err_d, err_q;
 
 /*******************************************************/
 /**          Internal Signal Definitions End          **/
@@ -169,7 +170,10 @@ module idma_obi_ctrl_decoder
     selected_idma_req.valid = obi_req_i.req & is_valid_access;
   end
 
-  assign obi_gnt = obi_req_i.req & is_valid_access & selected_idma_rsp.ready;
+  // An access outside the registers is granted too: it faults instead of hanging
+  assign obi_err = obi_req_i.req & ~is_valid_access;
+  assign obi_gnt = obi_err | (obi_req_i.req & selected_idma_rsp.ready);
+  assign err_d   = obi_err | selected_idma_rsp.error;
 
   always_ff @(posedge clk_i, negedge rst_ni) begin: obi_response
     if (~rst_ni) begin
@@ -180,7 +184,7 @@ module idma_obi_ctrl_decoder
       rvalid_q <= obi_gnt;
       if (obi_gnt) begin
         rdata_q <= selected_idma_rsp.rdata;
-        err_q   <= selected_idma_rsp.error;
+        err_q   <= err_d;
       end
     end
   end
@@ -200,5 +204,9 @@ module idma_obi_ctrl_decoder
 /**            Debug Display Statements              **/
 /*******************************************************/
 
+`ifndef SYNTHESIS
+  assert property (@(posedge clk_i) disable iff (!rst_ni) !obi_err)
+    else $fatal(1, "idma_obi_ctrl_decoder: access to unmapped control register 0x%08x", obi_req_i.a.addr);
+`endif
 
 endmodule: idma_obi_ctrl_decoder

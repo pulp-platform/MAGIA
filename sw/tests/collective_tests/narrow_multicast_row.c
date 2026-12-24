@@ -23,7 +23,7 @@
 
 #include "magia_coll_utils.h"
 
-#define MEM_OFFSET (0x1000)
+#define MEM_OFFSET (0x000)
 #define BROADCAST_WORD (0x12345678)
 
 #define SOURCE_HART_ID 3
@@ -44,9 +44,9 @@ int main() {
 
   /*
   * The source tile broadcast a single 32-bit word.
-  * COLLECTIVE_ADDR_OFFSET tells the hardware that this 32-bit word should be treated as part of a collective operation.
+  * The write to the collective page tells the hardware that this 32-bit word is part of a collective operation.
   */ 
-    mmio32(COLLECTIVE_ADDR_OFFSET + get_hartid()*L1_TILE_OFFSET + L1_BASE + MEM_OFFSET) = BROADCAST_WORD;
+    mmio32(NARROW_COLL_PAGE_ADDR(get_hartid(), MEM_OFFSET)) = BROADCAST_WORD;
     
     /*
     * Only the tiles that have the same Y coordinate as the source tile participate in the collective operation
@@ -57,7 +57,7 @@ int main() {
         /*
         * The destination tile waits the reception of the broadcast word
         */
-        while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + MEM_OFFSET) != BROADCAST_WORD) {};
+        while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), MEM_OFFSET)) != BROADCAST_WORD) {};
         
         printf("TEST PASSED\n");
   }

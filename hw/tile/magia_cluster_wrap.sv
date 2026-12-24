@@ -74,6 +74,11 @@ module magia_cluster_wrap
   localparam int unsigned CLUSTER_DATA_DEMUX_OBI_IDX  = 1;
   localparam int unsigned CLUSTER_DATA_DEMUX_EU_IDX   = 2;
 
+  // Mesh window of the tile: debug entry points
+  logic [31:0] tile_base;
+
+  assign tile_base = magia_tile_pkg::TILE_WINDOW_BASE + mhartid_i*magia_tile_pkg::L1_TILE_OFFSET;
+
   // -------------------------------------------------------------------------
   // Per-core sleep status, data/instruction interfaces and interrupt signals
   // -------------------------------------------------------------------------
@@ -139,9 +144,9 @@ module magia_cluster_wrap
       .scan_cg_en_i           ( test_mode_i                 ),
       .boot_addr_i            ( cluster_boot_addr_i[i]      ),  // From cluster CSR, dynamic per tile
       .mtvec_addr_i           ( cluster_boot_addr_i[i]      ),  // mtvec defaults to boot vector; SW can override via csrw
-      .dm_halt_addr_i         ( magia_tile_pkg::DM_HALT_ADDR),
+      .dm_halt_addr_i         ( tile_base + magia_tile_pkg::DM_HALT_OFFSET ),
       .hart_id_i              ( 32'(HartIdBase + 2 * InstanceCount) + mhartid_i * NClusterCores + i ),
-      .dm_exception_addr_i    ( magia_tile_pkg::DM_HALT_ADDR + 32'h000C), //to be checked
+      .dm_exception_addr_i    ( tile_base + magia_tile_pkg::DM_EXCEPTION_OFFSET ),
       // Instruction interface (-> tile-level shared cluster i$)
       .instr_req_o            ( cluster_instr_req_o[i].req         ),
       .instr_addr_o           ( cluster_instr_req_o[i].addr        ),

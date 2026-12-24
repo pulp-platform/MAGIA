@@ -466,4 +466,13 @@ module spatz_cc_wrapper
     );
   end
 
+`ifndef SYNTHESIS
+  // spatz_cc decodes a power of two window: a scalar access to the stack in the own mesh window ends here
+  assert property (@(posedge clk_i) disable iff (!rst_ni)
+    gen_signals.tcdm_req[NumMemPortsPerSpatz].q_valid |->
+    32'(gen_signals.tcdm_req[NumMemPortsPerSpatz].q.addr) < magia_tile_pkg::L1_SIZE)
+    else $fatal(1, "spatz_cc_wrapper: access to the stack in the mesh window, L1 offset 0x%05x",
+                gen_signals.tcdm_req[NumMemPortsPerSpatz].q.addr);
+`endif
+
 endmodule : spatz_cc_wrapper

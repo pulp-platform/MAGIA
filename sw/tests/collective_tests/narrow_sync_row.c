@@ -21,7 +21,7 @@
 
 #include "magia_coll_utils.h"
 
-#define FLOO_SYNC_OFFSET (0x1000)
+#define FLOO_SYNC_OFFSET (0x000)
 #define FLOO_SYNC_PATTERN 3
 
 #define DESTINATION_HART_ID 0
@@ -49,7 +49,7 @@ int main() {
         sentinel_start();
 #endif
         // Data to be reduced (LsbAND)
-        mmio32(COLLECTIVE_ADDR_OFFSET + L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + FLOO_SYNC_OFFSET) = FLOO_SYNC_PATTERN;
+        mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, FLOO_SYNC_OFFSET)) = FLOO_SYNC_PATTERN;
 #ifdef PROFILING
         memory_fence();
         sentinel_end();
@@ -62,7 +62,7 @@ int main() {
   * If the current node is the DESTINATION_HART_ID node, it waits for the final reduced data.
   */
   if(get_hartid() == DESTINATION_HART_ID){
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + FLOO_SYNC_OFFSET) != FLOO_SYNC_PATTERN) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), FLOO_SYNC_OFFSET)) != FLOO_SYNC_PATTERN) {};
     printf("TEST PASSED\n");
   }
 

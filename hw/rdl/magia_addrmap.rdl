@@ -1,0 +1,88 @@
+/*
+ * Copyright (C) 2026 ETH Zurich, University of Bologna and Fondazione Chips-IT
+ *
+ * Licensed under the Solderpad Hardware License, Version 0.51
+ * (the "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *     http://solderpad.org/licenses/SHL-0.51
+ *
+ * Unless required by applicable law or agreed to in writing, software, hardware
+ * and materials distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * SPDX-License-Identifier: SHL-0.51
+ *
+ * Author: Luca Balboni, Fondazione Chips-IT
+ *
+ * Address map: local region of a tile, mesh window of every tile, L2
+ */
+
+`ifndef MAGIA_ADDRMAP_RDL
+`define MAGIA_ADDRMAP_RDL
+
+mem magia_region #(longint unsigned Size = 0x1000) {
+  mementries = Size / 4;
+  memwidth   = 32;
+  sw         = rw;
+};
+
+// Same addresses in every tile, reachable only from inside the tile
+addrmap magia_local {
+  // Alias of the whole TCDM: the shared L1, then the private stack
+  external magia_region #(.Size(0xF_0000)) l1                @0x00_0000;
+  external magia_region #(.Size(0x1_0000)) stack             @0x0F_0000;
+  external magia_region #(.Size(0x8_0000)) reserved_low      @0x10_0000;
+
+  // Data movement
+  external magia_region #(.Size(0x400))    idma_ctrl         @0x18_0000;
+  external magia_region #(.Size(0x40))     hci_ctrl          @0x18_1000;
+
+  // Compute
+  external magia_region #(.Size(0x80))     cluster_ctrl      @0x19_0000;
+  external magia_region #(.Size(0x100))    spatz_ctrl        @0x19_1000;
+  external magia_region #(.Size(0x100))    redmule_ctrl      @0x19_2000;
+
+  // Events and synchronization
+  external magia_region #(.Size(0x1000))   eu                @0x1A_0000;
+  external magia_region #(.Size(0x1000))   cluster_eu_direct @0x1A_1000;
+  external magia_region #(.Size(0x1000))   cluster_eu        @0x1A_2000;
+  external magia_region #(.Size(0x100))    coll_ctrl         @0x1A_3000;
+  external magia_region #(.Size(0x100))    fsync_ctrl        @0x1A_4000;
+
+  // Memory management, reserved for the IoMMU
+  external magia_region #(.Size(0x1_0000)) iommu             @0x1B_0000;
+
+  external magia_region #(.Size(0x100))    spatz_bootrom     @0x1C_0000;
+  external magia_region #(.Size(0x3_FF00)) reserved_high     @0x1C_0100;
+};
+
+// Reachable from every tile through the NoC
+addrmap magia_window {
+  external magia_region #(.Size(0xF_0000)) l1                @0x00_0000;
+  // Blocked for every tile, its owner included: the stack is reached through the local alias
+  external magia_region #(.Size(0x1_0000)) stack             @0x0F_0000;
+
+  // Clock gate, boot addresses, fetch enable and end of computation: reserved
+  external magia_region #(.Size(0x18))     tile_ctrl         @0x10_0000;
+
+  // Communication
+  external magia_region #(.Size(0x100))    mailbox           @0x11_0000;
+  external magia_region #(.Size(0x1000))   coll_page         @0x11_1000;
+
+  // Debug module and print addresses: reserved
+  external magia_region #(.Size(0x1000))   debug             @0x12_0000;
+  external magia_region #(.Size(0x28))     print_addr        @0x12_1000;
+
+  external magia_region #(.Size(0xD_0000)) reserved          @0x13_0000;
+};
+
+addrmap magia {
+  magia_local  local                          @0x0000_0000;
+  // Window of tile 0: tile n sits n window sizes above
+  magia_window tile                           @0x2000_0000;
+  external magia_region #(.Size(0x8000_0000)) l2 @0x8000_0000;
+};
+
+`endif

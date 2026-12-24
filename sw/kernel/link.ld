@@ -20,14 +20,14 @@ __DYNAMIC  =  0;
 
 MEMORY
 {
-    instrram    : ORIGIN = 0xcc000000, LENGTH = 0x8000
-    dataram     : ORIGIN = 0xcc010000, LENGTH = 0xF00000  /* MAGIA: data at 0xCC010000 */
-    stack       : ORIGIN = 0x00010000, LENGTH = 0x0C000   /* CV32/PULP stacks below Spatz [0x1C000, 0x20000) */
+    instrram    : ORIGIN = 0x8c000000, LENGTH = 0x8000
+    dataram     : ORIGIN = 0x8c010000, LENGTH = 0xF00000  /* MAGIA: data at 0x8C010000 */
+    stack       : ORIGIN = 0x000F0000, LENGTH = 0x0C000   /* CV32/PULP stacks below Spatz [0xFC000, 0x100000) */
 }
 
 /* Stack information variables.
- * Spatz owns [0x1C000, 0x20000) in the tile SPM (_stack_start = 0x1FFF8 in
- * spatz_program.ld); this region stops at 0x1C000 to avoid overlap.
+ * Spatz owns [0xFC000, 0x100000) in the tile SPM (_stack_start = 0xFFFF8 in
+ * spatz_program.ld); this region stops at 0xFC000 to avoid overlap.
  * Each hart gets _stack_slice_size bytes; slot n starts at
  *   sp = stack - n * _stack_slice_size
  * Slot 0 = CV32 main core (crt0.S), slots 1..8 = PULP harts 0..7 (pulp_crt0.S). */

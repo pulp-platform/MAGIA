@@ -42,6 +42,7 @@ dependencies:
   tech_cells_generic: { git: "https://github.com/pulp-platform/tech_cells_generic.git", version: 0.2.11                               }
   fractal_sync      : { git: "https://github.com/VictorIsachi/fractal_sync"           , rev: df8e21b7e2b0e2d3198bf44a60b4ca67c334bcc2 } # branch: main
   floo_noc          : { git: "https://github.com/FondazioneChipsIT/FlooNoC.git"       , rev: f3db5e76a5461f590e743e2583f1607ecbabc24e } # branch: cc/row-major
+  mailbox_unit      : { git: "https://github.com/pulp-platform/mailbox_unit.git"      , version: 1.1.0                                }
   event_unit_flex   : { git: "https://github.com/pulp-platform/event_unit_flex.git"   , rev: d0d2b0e664dbd8dab6960f1e0cd77adb884fa0eb } # branch: lb/eu-two-outstanding
 
 export_include_dirs:
@@ -50,6 +51,14 @@ export_include_dirs:
 sources:
   # Tile content (magia_isle), shared by every build
   - files:
+      # Address map and control registers, generated from hw/rdl by `make rdl`
+      - hw/regs/magia_addrmap_pkg.sv
+      - hw/regs/magia_coll_ctrl_reg_pkg.sv
+      - hw/regs/magia_coll_ctrl_reg.sv
+      - hw/regs/magia_spatz_ctrl_reg_pkg.sv
+      - hw/regs/magia_spatz_ctrl_reg.sv
+      - hw/regs/magia_cluster_ctrl_reg_pkg.sv
+      - hw/regs/magia_cluster_ctrl_reg.sv
       # MAGIA Packages
       - hw/mesh/magia_pkg.sv
       - hw/tile/magia_tile_pkg.sv
@@ -61,6 +70,7 @@ sources:
       - hw/tile/converters/obi2hci.sv
       - hw/tile/converters/hci2obi.sv
       - hw/tile/converters/obi2hwpe_ctrl.sv
+      - hw/tile/converters/obi2reg.sv
       - hw/tile/converters/tcdm2hci.sv
       - hw/tile/converters/tcdm2obi.sv
       - hw/tile/converters/tcdm2hci_atomic.sv
@@ -90,6 +100,7 @@ sources:
       - hw/tile/magia_cv32e40px_wrap.sv
       - hw/tile/magia_tile_icache_wrap.sv
       - hw/tile/magia_redmule_wrap.sv
+      - hw/tile/axi_err_gate.sv
       - hw/tile/collective_gen.sv
       - hw/tile/obi_slave_ctrl_coll.sv
       - hw/tile/ctrl_demux.sv

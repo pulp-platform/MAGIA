@@ -74,7 +74,7 @@ ARCH_FLAGS  += -menable-experimental-extensions
 CFLAGS       = $(ARCH_FLAGS) -static -nostartfiles -nostdlib
 CFLAGS      += -O3 -g -Wall -Wextra
 CFLAGS      += -fno-common -ffunction-sections -fdata-sections -fPIC
-CFLAGS      += -fno-builtin-memset -fno-builtin-memcpy
+CFLAGS      += -fno-builtin-memset -fno-builtin-memcpy -fno-delete-null-pointer-checks
 CFLAGS      += -mcmodel=medany
 CFLAGS      += -DSPATZ_RVD=$(SPATZ_RVD) -DSPATZ_VLEN=$(SPATZ_VLEN) -DSPATZ_N_IPU=$(SPATZ_N_IPU) -DSPATZ_N_FPU=$(SPATZ_N_FPU) -DSPATZ_XDIVSQRT=$(SPATZ_XDIVSQRT) -DSPATZ_XDMA=$(SPATZ_XDMA) -DSPATZ_RVF=$(SPATZ_RVF) -DSPATZ_RVV=$(SPATZ_RVV)
 CFLAGS      += -I../../sw/utils -I../../hw/include -Ispatz_utils
@@ -137,7 +137,7 @@ dirs:
 # Compile crt0.S
 $(CRT0_OBJ): $(CRT0)
 	@echo "[SPATZ] Compiling crt0..."
-	$(CC) $(ARCH_FLAGS) -c -o $@ $(CRT0)
+	$(CC) $(ARCH_FLAGS) -I../../sw/utils -c -o $@ $(CRT0)
 
 # Build ELF executable with crt0 + selected tasks
 # Tasks are launched by CV32 via interrupt-driven task switching

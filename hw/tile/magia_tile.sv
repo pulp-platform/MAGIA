@@ -147,11 +147,14 @@ module magia_tile
   magia_tile_pkg::idma_axi_req_t     isle_wide_slv_req;
   magia_tile_pkg::idma_axi_rsp_t     isle_wide_slv_rsp;
 
-  // No debug module in the mesh: the cv32e40px jumps to DM_HALT_ADDR
+  // Entry points in the debug slot of the own mesh window, still without a debug module
+  logic[31:0] tile_base;
   logic[31:0] isle_dm_halt_addr;
   logic[31:0] isle_dm_exception_addr;
-  assign isle_dm_halt_addr      = magia_tile_pkg::DM_HALT_ADDR;
-  assign isle_dm_exception_addr = magia_tile_pkg::DM_HALT_ADDR + 32'h0000_000C;
+
+  assign tile_base              = magia_tile_pkg::TILE_WINDOW_BASE + mhartid_i*magia_tile_pkg::L1_TILE_OFFSET;
+  assign isle_dm_halt_addr      = tile_base + magia_tile_pkg::DM_HALT_OFFSET;
+  assign isle_dm_exception_addr = tile_base + magia_tile_pkg::DM_EXCEPTION_OFFSET;
 
   magia_isle #(
     .TileCfg ( TileCfg )

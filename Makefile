@@ -96,9 +96,9 @@ gui           ?= 0
 ipstools      ?= 0
 inst_hex_name ?= build/stim_instr.txt 
 data_hex_name ?= build/stim_data.txt 
-inst_entry    ?= 0xCC000000
-data_entry    ?= 0xCC010000
-boot_addr     ?= 0xCC000080
+inst_entry    ?= 0x8C000000
+data_entry    ?= 0x8C010000
+boot_addr     ?= 0x8C000080
 test          ?= hello_world
 mesh_dv       ?= 1
 fast_sim      ?= 0
@@ -139,7 +139,7 @@ INC += -Isw/kernel_pulp/headers_bin
 #   sw/kernel_pulp/headers_bin/<test>_pulp_task_bin.h
 # which the CV32 main.c `#include`s. The linker (sw/kernel/link.ld) KEEPs
 # that array inside the `.pulp_binary` section, right after the optional
-# Spatz binary in instrram (0xCC000000...).  This mirrors what is done for
+# Spatz binary in instrram (0x8C000000...).  This mirrors what is done for
 # Spatz tasks via spatz/sw/Makefile and the `.spatz_binary` section.
 # ----------------------------------------------------------------------------
 TEST_DIR_PATH       := $(if $(_FOUND_TEST_DIR),$(_FOUND_TEST_DIR),sw/tests/$(test))
@@ -155,7 +155,8 @@ CC=riscv64-unknown-elf-gcc
 OBJDUMP=riscv64-unknown-elf-objdump
 NM=riscv64-unknown-elf-nm
 LD=$(CC)
-CC_OPTS=-march=$(ARCH)$(XLEN)$(XTEN) -mabi=$(ABI)$(XLEN)$(XABI) -D__$(ISA)__ -O2 -U__riscv__ -g -Wextra -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-unused-function -Wundef -fdata-sections -ffunction-sections -MMD -MP
+# Address 0 is the first word of the L1, not a null pointer
+CC_OPTS=-march=$(ARCH)$(XLEN)$(XTEN) -mabi=$(ABI)$(XLEN)$(XABI) -D__$(ISA)__ -O2 -fno-delete-null-pointer-checks -U__riscv__ -g -Wextra -Wall -Wno-unused-parameter -Wno-unused-variable -Wno-unused-function -Wundef -fdata-sections -ffunction-sections -MMD -MP
 LD_OPTS=-march=$(ARCH)$(XLEN)$(XTEN) -mabi=$(ABI)$(XLEN)$(XABI) -D__$(ISA)__ -U__riscv__ -MMD -MP -nostartfiles -nostdlib -Wl,--gc-sections
 
 # Spatz embedded binary support (via header)
@@ -232,7 +233,7 @@ $(BIN): $(CRT) $(OBJ)
 
 $(CRT):
 	mkdir -p $(TEST_BUILD_DIR)/build
-	$(CC) $(CC_OPTS) -c $(BOOTSCRIPT) -o $(CRT)
+	$(CC) $(CC_OPTS) -c $(BOOTSCRIPT) $(INC) -o $(CRT)
 
 # Compile CV32 test (depends on spatz/pulp headers only when tasks are used)
 ifneq ($(SPATZ_TASKS),)
@@ -532,6 +533,39 @@ hw-clean:
 	rm -rf $(INI_PATH) $(BUILD_DIR)
 
 hw-all: hw-clean hw-lib hw-compile hw-opt
+
+# Generated RTL and headers, committed: rerun after a change of the sources
+PEAKRDL       ?= peakrdl
+FLOOGEN       ?= floogen
+RDL_DIR       := hw/rdl
+REGS_DIR      := hw/regs
+RDL_REGBLOCKS := magia_coll_ctrl magia_spatz_ctrl magia_cluster_ctrl
+NOC_DIR       := hw/mesh/noc
+NOC_MESHES    := 2x2 4x4 8x8 16x16
+
+rdl_copyright := Copyright (C) 2026 ETH Zurich, University of Bologna and Fondazione Chips-IT
+rdl_shl       := $(rdl_copyright)\nSolderpad Hardware License, Version 0.51, see http://solderpad.org/licenses/SHL-0.51 for details.\nSPDX-License-Identifier: SHL-0.51
+rdl_apache    := $(rdl_copyright)\nLicensed under the Apache License, Version 2.0, see LICENSE for details.\nSPDX-License-Identifier: Apache-2.0
+
+.PHONY: rdl noc
+
+# Address map package, its C header, and the register blocks of the control units
+rdl:
+	mkdir -p $(REGS_DIR)
+	$(PEAKRDL) raw-header $(RDL_DIR)/magia_addrmap.rdl --format svpkg --license_str '$(rdl_shl)' -o $(REGS_DIR)/magia_addrmap_pkg.sv
+	$(PEAKRDL) raw-header $(RDL_DIR)/magia_addrmap.rdl --format c --license_str '$(rdl_apache)' -o $(SW)/utils/magia_addrmap.h
+	for b in $(RDL_REGBLOCKS); do \
+		$(PEAKRDL) regblock $(RDL_DIR)/$$b.rdl -o $(REGS_DIR) --module-name $${b}_reg --cpuif passthrough \
+			--default-reset arst_n --err-if-bad-addr --err-if-bad-rw && \
+		sed -i '1i// $(subst \n,\n// ,$(rdl_shl))\n' $(REGS_DIR)/$${b}_reg.sv $(REGS_DIR)/$${b}_reg_pkg.sv || exit 1; \
+	done
+
+# FlooNoC packages; the L2 ends at 2^32, which a 32-bit address rule writes as 0
+noc:
+	set -o pipefail; for m in $(NOC_MESHES); do \
+		$(FLOOGEN) pkg --no-format -c hw/mesh/noc_configs/floonoc_axi_nw_mesh_$${m}_config.yml | \
+		sed "s/32'h100000000/32'h00000000/" > $(NOC_DIR)/floo_axi_nw_mesh_$${m}_noc.sv || exit 1; \
+	done
 
 # Nonfree components
 MAGIA_NONFREE_REMOTE ?= $(GITLAB_UNIBO_SSH_STRING)/magia/nonfree.git

@@ -24,10 +24,10 @@
 
 #include "magia_tile_utils.h"
 
-// Print buffer in the tile-private reserved region
+// Print buffer at the bottom of the private stack region, below every stack slot
 #define STR_OFFSET  (0x00000000)
-#define STR_BASE    (RESERVED_START + STR_OFFSET)
-// Sync words in the top 4 KiB of L1, which every tile can reach
+#define STR_BASE    (STACK_START + STR_OFFSET)
+// Sync words in the top 4 KiB of the usable L1, which every tile can reach
 #define SYNC_OFFSET (L1_SIZE - 0x00001000)
 #define SYNC_BASE   (L1_BASE + SYNC_OFFSET)
 #define SYNC_EN     (SYNC_BASE + 0x4)

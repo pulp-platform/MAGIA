@@ -21,12 +21,14 @@
  *
  */
 
-#define READY_ADDR        0x00001704
-#define START_ADDR        0x00001708
-#define TASKBIN_ADDR      0x0000170C
-#define DATA_ADDR         0x00001710
-#define RETURN_ADDR       0x00001714
-#define DONE_ADDR         0x00001718
+#include "magia_addrmap.h"
+
+#define READY_ADDR        (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x04)
+#define START_ADDR        (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x08)
+#define TASKBIN_ADDR      (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x0C)
+#define DATA_ADDR         (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x10)
+#define RETURN_ADDR       (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x14)
+#define DONE_ADDR         (MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR + 0x18)
 #define MSTATUS_VS        0x200        // Vector Status [9:8] = 01
 #define MSTATUS_MIE       0x8          // Machine Interrupt Enable
 #define MIE_MEIE          0x800        // External interrupt enable
@@ -36,7 +38,7 @@
 
 _start:
     /* Init stack pointer */
-    li      sp, 0x0001FFF8
+    li      sp, 0x000FFFF8
 
     /* Clear ALL integer registers */
     mv x1,  x0

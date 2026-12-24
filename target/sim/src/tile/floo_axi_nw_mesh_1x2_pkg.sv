@@ -51,11 +51,11 @@ typedef struct packed {
 
 localparam sam_rule_t[SamNumRules-1:0] Sam = '{
 '{    idx: '{x: 0, y: 0, port_id: 0},
-    start_addr: 32'hc0000000,
-    end_addr: 32'hffffffff},// L20
+    start_addr: 32'h80000000,
+    end_addr: 32'h00000000},// L20
 '{    idx: '{x: 1, y: 0, port_id: 0},
-    start_addr: 32'h00000000,
-    end_addr: 32'h00100000} // MagiaTile0
+    start_addr: 32'h20000000,
+    end_addr: 32'h20200000} // MagiaTile0
 
 };
 

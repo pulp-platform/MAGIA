@@ -222,17 +222,17 @@ MAGIA configures FlooNoC so that each address region - associated to a tile in t
 '{
   idx: '{
       id:     '{x: 3, y: 1, port_id: 0},
-      mask_x: '{ offset: 20, len: 1, base_id: 2},
-      mask_y: '{ offset: 21, len: 1, base_id: 0}
+      mask_x: '{ offset: 21, len: 1, base_id: 2},
+      mask_y: '{ offset: 22, len: 1, base_id: 0}
       },
-  start_addr: 32'h00300000,
-  end_addr:   32'h00400000}
+  start_addr: 32'h20600000,
+  end_addr:   32'h20800000}
 }  // MagiaTileX1Y1
 ```
 `mask_x`/`mask_y` come with the following structure:
 | Field | Meaning | Value for a MAGIA mesh |
 |---|---|---|
-| `offset` | Position of the field in the address / mask word | `x` at 20; `y` directly above it |
+| `offset` | Position of the field in the address / mask word | `x` at 21; `y` directly above it |
 | `len`    | Width of the field | 1 for 2x2, 2 for 4x4, 4 for 16x16 |
 | `base_id`| Mesh coordinate of tile (0,0) | `base_id` is non-zero for the `x` coordinate because we add an offset to the `x_id` of each MAGIA tile. This offset is required to exclude the memory tiles from the collective operations. More details can be found in  https://doi.org/10.48550/arXiv.2603.26438.|
 
@@ -260,52 +260,58 @@ converge on the destination.
 
 
 ### Memory map
-This map reflects the RTL memory-mapped layout defined in `hw/tile/magia_tile_pkg.sv`.
+The single source of the map is [hw/rdl/magia_addrmap.rdl](hw/rdl/magia_addrmap.rdl). `make rdl` generates from it the SystemVerilog package used by the RTL (`hw/regs/magia_addrmap_pkg.sv`), the C header used by the software (`sw/utils/magia_addrmap.h`) and, from the other files of `hw/rdl/`, the register blocks of the Spatz, cluster and collective control units. `make noc` generates the FlooNoC packages of the meshes from `hw/mesh/noc_configs/`.
 
-- `tile_base = mhartid * 0x0010_0000`
+- `tile_base = 0x2000_0000 + tile_id * 0x0020_0000`
 
-Private map: the same range in every tile, each tile maps it to its own copy:
-
-| Region            | Range                     |
-|-------------------|---------------------------|
-| *RedMulE CTRL*    | `0x0000_0100-0x0000_01FF` |
-| *iDMA CTRL*       | `0x0000_0200-0x0000_05FF` |
-| *FractalSync CTRL*| `0x0000_0600-0x0000_06FF` |
-| *Ctrl-core Event Unit* | `0x0000_0700-0x0000_16FF` |
-| *Spatz CTRL*      | `0x0000_1700-0x0000_173F` |
-| *PULP CTRL*       | `0x0000_1740-0x0000_17BF` |
-| *HCI CTRL*        | `0x0000_17C0-0x0000_17FF` |
-| *Collective CTRL* | `0x0000_1800-0x0000_18FF` |
-| *Cluster Event Unit (direct)*   | `0x0000_1900-0x0000_28FF` |
-| *Cluster Event Unit (SoC-side)* | `0x0000_2900-0x0000_38FF` |
-| *Reserved*        | `0x0000_3900-0x0000_FFFF` |
-| *Stack*           | `0x0001_0000-0x0001_FFFF` |
-| *Spatz BootROM*   | `0x1000_0000-0x1000_00FF` |
-
-Shared/global map:
+Local region: the same addresses in every tile, each tile reaches its own copy and no other tile can:
 
 | Region            | Range                     | Notes |
 |-------------------|---------------------------|-------|
-| *L1 SPM*          | `tile_base + 0x0002_0000 ... 0x000F_FFFF` | Reachable by every tile |
-| *L2*              | `0xC000_0000-0xFFFF_FFFF` | Global L2 window |
-| *Instructions*    | `0xCC00_0000-0xCC00_7FFF` | Instruction sub-region inside L2 |
+| *L1 alias*        | `0x0000_0000-0x000E_FFFF` | The tile's own L1 |
+| *Stack*           | `0x000F_0000-0x000F_FFFF` | Top 64 KiB of the TCDM, reachable only here |
+| *iDMA CTRL*       | `0x0018_0000-0x0018_03FF` | |
+| *HCI CTRL*        | `0x0018_1000-0x0018_103F` | |
+| *Cluster CTRL*    | `0x0019_0000-0x0019_007F` | |
+| *Spatz CTRL*      | `0x0019_1000-0x0019_10FF` | |
+| *RedMulE CTRL*    | `0x0019_2000-0x0019_20FF` | |
+| *Ctrl-core Event Unit*          | `0x001A_0000-0x001A_0FFF` | |
+| *Cluster Event Unit (direct)*   | `0x001A_1000-0x001A_1FFF` | Only from the cluster cores |
+| *Cluster Event Unit (SoC-side)* | `0x001A_2000-0x001A_2FFF` | |
+| *Collective CTRL* | `0x001A_3000-0x001A_30FF` | |
+| *FractalSync CTRL*| `0x001A_4000-0x001A_40FF` | |
+| *IOMMU*           | `0x001B_0000-0x001B_FFFF` | Reserved, not implemented |
+| *Spatz BootROM*   | `0x001C_0000-0x001C_00FF` | |
 
-An access to an unmapped address of the peripheral window gets an OBI error, and in simulation it stops the test.
+Global region, the same addresses from everywhere:
+
+| Region             | Range                                      | Notes |
+|--------------------|--------------------------------------------|-------|
+| *L1*               | `tile_base + 0x00_0000 ... 0x0E_FFFF`      | Reachable by every tile; the top 4 KiB receive the narrow collectives |
+| *Stack*            | `tile_base + 0x0F_0000 ... 0x0F_FFFF`      | Blocked, for the tile itself too |
+| *Tile control*     | `tile_base + 0x10_0000 ... 0x10_0017`      | Reserved, not implemented |
+| *Mailbox*          | `tile_base + 0x11_0000 ... 0x11_00FF`      | Its receive interrupt is event 30 of the control-core Event Unit |
+| *Collective page*  | `tile_base + 0x11_1000 ... 0x11_1FFF`      | Narrow collective writes only |
+| *Debug module*     | `tile_base + 0x12_0000 ... 0x12_0FFF`      | Reserved, not implemented |
+| *L2*               | `0x8000_0000-0xFFFF_FFFF`                  | |
+| *Instructions*     | `0x8C00_0000-0x8C00_7FFF`                  | Instruction sub-region inside L2 |
+
+Every other address is answered with an error, and in simulation it stops the test. This includes the holes between the registers of a unit, except in RedMulE and in the Event Units, which decode their own registers. The accelerators and the iDMA reach the L1 without an address check: an address outside it wraps into the L1 and only a simulation assertion reports it. The vector loads and stores of Spatz are not checked at all, so software must keep them inside the L1 of its tile. The tile windows must end below the L2, so the map holds up to 16x16 tiles.
 
 Software/test utility addresses (used by SW runtime and testbench VIP):
 
 | Region            | Address                                    | Notes |
 |-------------------|--------------------------------------------|-------|
 | *Test End*        | `0xCCFF_0000`                              | Exit code location used by SW runtime/tests |
-| *String (utoa)*   | `0x0000_3900`                              | String scratch location (`RESERVED_START + STR_OFFSET`) |
+| *String (utoa)*   | `0x000F_0000`                              | String scratch location (`STACK_START + STR_OFFSET`) |
 | *Print (stderr)*  | `0xFFFF_0000`                              | Memory-mapped stderr sink in simulation VIP |
 | *Print (stdio)*   | `0xFFFF_0004`                              | Memory-mapped stdio sink in simulation VIP |
-| *Synch.*          | `tile_base + 0x000F_F000`                  | Top 4 KiB of L1 (`L1_BASE + SYNC_OFFSET`) |
+| *Synch.*          | `tile_base + 0x000E_E000`                  | Top 4 KiB of the usable L1 (`L1_BASE + SYNC_OFFSET`) |
 
 ## 🖥️ Programming model
 The flow is memory-mapped (MM): software configures and starts accelerators by writing control registers in each tile address space.
 
-- Execution model: SPMD over tiles, with `mhartid` selecting `tile_base = mhartid * 0x0010_0000`.
+- Execution model: SPMD over tiles, with `mhartid` selecting `tile_base = 0x2000_0000 + mhartid * 0x0020_0000`.
 - Control path: the control core (CV32E40PX) accesses RedMulE, iDMA, FractalSync, Event Unit, and Spatz control registers via MMIO.
 - Data path: iDMA moves data between L1 and external memory, while compute engines consume/produce data in L1.
 - Synchronization: Event Unit and FractalSync provide interrupt/event and barrier mechanisms for inter-tile coordination.
@@ -335,15 +341,15 @@ The narrow channel can be used to issue barrier, reduce and multicast transactio
 
 | Register | Address | Meaning |
 |---|---|---|
-| `COLLECTIVE_MASK` | `tile_base + 0x0000_1800` | *Which* tiles take part |
-| `COLLECTIVE_OP`   | `tile_base + 0x0000_1804` | *What* the routers do with the flits |
+| `COLLECTIVE_MASK` | `0x001A_3000` | *Which* tiles take part |
+| `COLLECTIVE_OP`   | `0x001A_3004` | *What* the routers do with the flits |
 
-A store is then tagged collective if it is written at `COLLECTIVE_ADDR_OFFSET` (`0xB000_0000`). The APIs required to configure and use collective transactions over the narrow channel can be found in [magia_coll_utils.h](sw/utils/magia_coll_utils.h).
+A store is then tagged collective if it is written to the collective page of a tile (`tile_base + 0x11_1000`, 4 KiB). Each destination finds the word in its own L1, at offset `0x0E_F000` plus the offset in the page. Reading the page, or writing it with `UNICAST` set, is an error. The APIs required to configure and use collective transactions over the narrow channel can be found in [magia_coll_utils.h](sw/utils/magia_coll_utils.h).
 
 **Programming flow**
 1. `set_collective_mask()` to set the `COLLECTIVE_MASK` register
 2. `set_collective_op()` to set the `COLLECTIVE_OP` register
-3. A store at address `0xB000_0000` is then interpreted as a collective transaction
+3. A store at `NARROW_COLL_PAGE_ADDR(tile, offset)` starts the collective; the data is read at `NARROW_COLL_L1_ADDR(own_tile, offset)`
 
 ### PULP Cluster programming flow
 The PULP cluster uses a bare-metal, two-level dispatch model. The cluster binary is compiled as a position-independent ELF (origin `0x0`), converted to a flat binary, and embedded in the CV32 ELF as a byte array in the `.pulp_binary` section (see `sw/kernel_pulp/`).

@@ -18,16 +18,16 @@
  *
  * Spatz Boot ROM Linker Script for MAGIA Tile
  * 
- * Maps bootrom to 0x10000000 (outside L2 range to avoid AXI address decode overlap).
+ * Maps bootrom to 0x001C0000, in the local region of the tile.
  * The bootrom is synthesized as a hardware module (spatz_bootrom.sv) mapped via AXI slave.
  * 
  * Boot sequence:
- *   1. Spatz resets with PC = 0x10000000 (SPATZ_BOOT_ADDR in magia_tile.sv)
+ *   1. Spatz resets with PC = 0x001C0000 (SPATZ_BOOT_ADDR in magia_tile_pkg.sv)
  *   2. Bootrom initializes core (clear regs, setup interrupts)
  *   3. Bootrom waits for MEIP interrupt via WFI
- *   4. CV32 writes entry point to FUNC_PTR (0x1704)
- *   5. CV32 triggers START_TRIGGER (0x1700) → MEIP interrupt
- *   6. Bootrom reads FUNC_PTR and jumps to user program 
+ *   4. CV32 writes entry point to TASKBIN (0x19100C)
+ *   5. CV32 triggers START (0x191008) → MEIP interrupt
+ *   6. Bootrom reads TASKBIN and jumps to user program 
  */
 
 SEARCH_DIR(.)
@@ -36,7 +36,7 @@ ENTRY(_start)
 
 MEMORY
 {
-    bootrom : ORIGIN = 0x10000000, LENGTH = 0x100  /* 256B at 0x10000000 (outside L2 range to avoid AXI overlap) */
+    bootrom : ORIGIN = 0x001C0000, LENGTH = 0x100  /* 256B */
 }
 
 SECTIONS

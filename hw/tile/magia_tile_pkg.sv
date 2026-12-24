@@ -44,79 +44,109 @@ package magia_tile_pkg;
 
   `include "../include/alias.svh"
 
-  // Address map
+  /*******************************************************************/
+  /*                          Address Map                            */
+  /*******************************************************************/
 
-  // Bases of the tile peripherals and of the tile window, default '0
+  // Bases of the local region and of the mesh windows, moved only by an external integrator
 `ifdef MAGIA_TILE_PERIPH_BASE
   localparam logic [magia_pkg::ADDR_W-1:0] TILE_PERIPH_BASE        = `MAGIA_TILE_PERIPH_BASE;
 `else
-  localparam logic [magia_pkg::ADDR_W-1:0] TILE_PERIPH_BASE        = 32'h0000_0000;
+  localparam logic [magia_pkg::ADDR_W-1:0] TILE_PERIPH_BASE        = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_BASE_ADDR);
 `endif
 `ifdef MAGIA_TILE_WINDOW_BASE
   localparam logic [magia_pkg::ADDR_W-1:0] TILE_WINDOW_BASE        = `MAGIA_TILE_WINDOW_BASE;
 `else
-  localparam logic [magia_pkg::ADDR_W-1:0] TILE_WINDOW_BASE        = 32'h0000_0000;
+  localparam logic [magia_pkg::ADDR_W-1:0] TILE_WINDOW_BASE        = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_BASE_ADDR);
 `endif
 
-  // Peripherals (private): chained control registers
-  localparam logic [magia_pkg::ADDR_W-1:0] REDMULE_CTRL_ADDR_START = TILE_PERIPH_BASE + 32'h0000_0100;
-  localparam logic [magia_pkg::ADDR_W-1:0] REDMULE_CTRL_SIZE       = 32'h0000_0100;
-  localparam logic [magia_pkg::ADDR_W-1:0] REDMULE_CTRL_ADDR_END   = REDMULE_CTRL_ADDR_START + REDMULE_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_CTRL_ADDR_START    = REDMULE_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_CTRL_SIZE          = 32'h0000_0400;
-  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_CTRL_ADDR_END      = IDMA_CTRL_ADDR_START + IDMA_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] FSYNC_CTRL_ADDR_START   = IDMA_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] FSYNC_CTRL_SIZE         = 32'h0000_0100;
-  localparam logic [magia_pkg::ADDR_W-1:0] FSYNC_CTRL_ADDR_END     = FSYNC_CTRL_ADDR_START + FSYNC_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] CTRL_EU_ADDR_START      = FSYNC_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] CTRL_EU_SIZE            = 32'h0000_1000;
-  localparam logic [magia_pkg::ADDR_W-1:0] CTRL_EU_ADDR_END        = CTRL_EU_ADDR_START + CTRL_EU_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] SPATZ_CTRL_ADDR_START   = CTRL_EU_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] SPATZ_CTRL_SIZE         = 32'h0000_0040;
-  localparam logic [magia_pkg::ADDR_W-1:0] SPATZ_CTRL_ADDR_END     = SPATZ_CTRL_ADDR_START + SPATZ_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_CTRL_ADDR_START = SPATZ_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_CTRL_SIZE       = 32'h0000_0080;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_CTRL_ADDR_END   = CLUSTER_CTRL_ADDR_START + CLUSTER_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] HCI_CTRL_ADDR_START     = CLUSTER_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] HCI_CTRL_SIZE           = 32'h0000_0040;
-  localparam logic [magia_pkg::ADDR_W-1:0] HCI_CTRL_ADDR_END       = HCI_CTRL_ADDR_START + HCI_CTRL_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] COLL_CTRL_ADDR_START    = HCI_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] COLL_CTRL_SIZE          = 32'h0000_0100;
-  localparam logic [magia_pkg::ADDR_W-1:0] COLL_CTRL_ADDR_END      = COLL_CTRL_ADDR_START + COLL_CTRL_SIZE;
+  // Position in the map of hw/rdl/magia_addrmap.rdl, moved to the bases above
+  function automatic logic [magia_pkg::ADDR_W-1:0] gen_local_addr(longint unsigned map_addr);
+    return TILE_PERIPH_BASE + magia_pkg::ADDR_W'(map_addr - magia_addrmap_pkg::MAGIA_LOCAL_BASE_ADDR);
+  endfunction
+
+  function automatic logic [magia_pkg::ADDR_W-1:0] gen_window_offset(longint unsigned map_addr);
+    return magia_pkg::ADDR_W'(map_addr - magia_addrmap_pkg::MAGIA_TILE_BASE_ADDR);
+  endfunction
+
+  // Local region: the same addresses in every tile, reachable only from inside it
+  localparam logic [magia_pkg::ADDR_W-1:0] L1_ALIAS_ADDR_START     = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_L1_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] STACK_ADDR_START        = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_STACK_BASE_ADDR);  // Top of the TCDM, no other address reaches it
+  localparam logic [magia_pkg::ADDR_W-1:0] STACK_ADDR_END          = STACK_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_STACK_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_CTRL_ADDR_START    = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_IDMA_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] IDMA_CTRL_ADDR_END      = IDMA_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_IDMA_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] HCI_CTRL_ADDR_START     = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_HCI_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] HCI_CTRL_ADDR_END       = HCI_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_HCI_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_CTRL_ADDR_START = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_CTRL_ADDR_END   = CLUSTER_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] SPATZ_CTRL_ADDR_START   = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_SPATZ_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] SPATZ_CTRL_ADDR_END     = SPATZ_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_SPATZ_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] REDMULE_CTRL_ADDR_START = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_REDMULE_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] REDMULE_CTRL_ADDR_END   = REDMULE_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_REDMULE_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] CTRL_EU_ADDR_START      = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_EU_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] CTRL_EU_ADDR_END        = CTRL_EU_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_EU_SIZE);
   // Cluster-private Event Unit: direct link of the cluster cores, and memory-mapped view on the OBI crossbar
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_DIRECT_START = COLL_CTRL_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_DIRECT_SIZE  = 32'h0000_1000;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_DIRECT_END   = CLUSTER_EU_DIRECT_START + CLUSTER_EU_DIRECT_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_ADDR_START   = CLUSTER_EU_DIRECT_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_SIZE         = 32'h0000_1000;
-  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_ADDR_END     = CLUSTER_EU_ADDR_START + CLUSTER_EU_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] TILE_PERIPH_ADDR_END    = CLUSTER_EU_ADDR_END;
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_DIRECT_START = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_EU_DIRECT_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_DIRECT_END   = CLUSTER_EU_DIRECT_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_EU_DIRECT_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_ADDR_START   = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_EU_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] CLUSTER_EU_ADDR_END     = CLUSTER_EU_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_CLUSTER_EU_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] COLL_CTRL_ADDR_START    = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_COLL_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] COLL_CTRL_ADDR_END      = COLL_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_COLL_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] FSYNC_CTRL_ADDR_START   = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_FSYNC_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] FSYNC_CTRL_ADDR_END     = FSYNC_CTRL_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_FSYNC_CTRL_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] BOOTROM_ADDR_START      = gen_local_addr(magia_addrmap_pkg::MAGIA_LOCAL_SPATZ_BOOTROM_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] BOOTROM_ADDR_END        = BOOTROM_ADDR_START + magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_LOCAL_SPATZ_BOOTROM_SIZE);
 
-  // Reserved (private): software scratch, such as the print buffer
-  localparam logic [magia_pkg::ADDR_W-1:0] RESERVED_ADDR_START     = TILE_WINDOW_BASE + (TILE_PERIPH_ADDR_END - TILE_PERIPH_BASE);
-  localparam logic [magia_pkg::ADDR_W-1:0] RESERVED_ADDR_END       = TILE_WINDOW_BASE + 32'h0001_0000;
-
-  // Stack (private)
-  localparam logic [magia_pkg::ADDR_W-1:0] STACK_ADDR_START        = RESERVED_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] STACK_SIZE              = 32'h0001_0000;
-  localparam logic [magia_pkg::ADDR_W-1:0] STACK_ADDR_END          = STACK_ADDR_START + STACK_SIZE;
-
-  // L1 (shared)
-  localparam logic [magia_pkg::ADDR_W-1:0] L1_ADDR_START           = STACK_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] L1_SIZE                 = 32'h000E_0000;
-  localparam logic [magia_pkg::ADDR_W-1:0] L1_ADDR_END             = L1_ADDR_START + L1_SIZE;
-  localparam logic [magia_pkg::ADDR_W-1:0] L1_TILE_OFFSET          = 32'h0010_0000;
+  // Mesh window of a tile: offsets from its base, TILE_WINDOW_BASE + tile id * L1_TILE_OFFSET
+  localparam logic [magia_pkg::ADDR_W-1:0] L1_TILE_OFFSET          = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] L1_SIZE                 = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_L1_SIZE);  // The stack above it is not part of the window
+  localparam logic [magia_pkg::ADDR_W-1:0] MAILBOX_OFFSET          = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_MAILBOX_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] MAILBOX_SIZE            = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_MAILBOX_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] COLL_PAGE_OFFSET        = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_COLL_PAGE_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] COLL_PAGE_SIZE          = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_COLL_PAGE_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] DEBUG_OFFSET            = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_DEBUG_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] COLL_L1_OFFSET          = L1_SIZE - COLL_PAGE_SIZE;  // Narrow collectives land in the top of the shared L1
   localparam logic [magia_pkg::ADDR_W-1:0] TILES_ADDR_END          = TILE_WINDOW_BASE + magia_pkg::N_TILES*L1_TILE_OFFSET;  // End of all tile windows
 
-  // Collectives and L2 (global)
-  localparam logic [magia_pkg::ADDR_W-1:0] COLL_ADDR_START         = 32'hB000_0000 + TILE_WINDOW_BASE;  // collective_gen maps it onto the tile windows
-  localparam logic [magia_pkg::ADDR_W-1:0] COLL_ADDR_END           = 32'hB000_0000 + TILES_ADDR_END;
-  localparam logic [magia_pkg::ADDR_W-1:0] L2_ADDR_START           = 32'hC000_0000;
-  localparam logic [magia_pkg::ADDR_W-1:0] L2_SIZE                 = 32'h4000_0000;
-  localparam logic [magia_pkg::ADDR_W-1:0] L2_ADDR_END             = L2_ADDR_START + L2_SIZE;
+  // L2 (global), up to the end of the address space: L2_ADDR_END wraps to 0, as the decoders expect
+  localparam logic [magia_pkg::ADDR_W-1:0] L2_ADDR_START           = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_L2_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] L2_ADDR_END             = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_L2_BASE_ADDR + magia_addrmap_pkg::MAGIA_L2_SIZE);
+
+  // Position of an address in the mesh window it belongs to
+  function automatic logic [magia_pkg::ADDR_W-1:0] get_window_offset(logic [magia_pkg::ADDR_W-1:0] addr);
+    return (addr - TILE_WINDOW_BASE) & (L1_TILE_OFFSET - 1);
+  endfunction
+
+  function automatic logic is_mesh_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return (addr >= TILE_WINDOW_BASE) && (addr < TILES_ADDR_END);
+  endfunction
+
+  function automatic logic is_l2_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return (addr >= L2_ADDR_START) && ((addr < L2_ADDR_END) || (L2_ADDR_END == '0));
+  endfunction
+
+  // L2 or the mesh window of another tile
+  function automatic logic is_remote_addr(logic [magia_pkg::ADDR_W-1:0] addr, logic [magia_pkg::ADDR_W-1:0] tile_base);
+    return is_l2_addr(addr) || (is_mesh_addr(addr) && ((addr & ~(L1_TILE_OFFSET - 1)) != tile_base));
+  endfunction
+
+  // Narrow-collective page of any tile
+  function automatic logic is_coll_page_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return is_mesh_addr(addr) && ((get_window_offset(addr) & ~(COLL_PAGE_SIZE - 1)) == COLL_PAGE_OFFSET);
+  endfunction
+
+  // L1 of any tile, the only part of the mesh windows open to the wide NoC
+  function automatic logic is_mesh_l1_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return is_mesh_addr(addr) && (get_window_offset(addr) < L1_SIZE);
+  endfunction
+
+  // TCDM of the tile: local alias, stack included, or own L1
+  function automatic logic is_tcdm_addr(logic [magia_pkg::ADDR_W-1:0] addr, logic [magia_pkg::ADDR_W-1:0] tile_base);
+    return ((addr - L1_ALIAS_ADDR_START) < (STACK_ADDR_END - L1_ALIAS_ADDR_START)) || ((addr - tile_base) < L1_SIZE);
+  endfunction
 
   // Instruction region for Spatz code (cacheable region)
-  localparam logic [magia_pkg::ADDR_W-1:0] INSTRRAM_ADDR_START      = 32'hCC00_0000;
+  localparam logic [magia_pkg::ADDR_W-1:0] INSTRRAM_ADDR_START      = 32'h8C00_0000;
 
   localparam logic [magia_pkg::ADDR_W-1:0] INSTRRAM_PMA_MASK        = 32'hFFFF_8000;
 
@@ -229,9 +259,9 @@ package magia_tile_pkg;
 `ifdef MAGIA_SPATZ_BOOT_ADDR
   parameter logic [31:0] SPATZ_BOOT_ADDR          = `MAGIA_SPATZ_BOOT_ADDR;  // Spatz bootrom base address
 `else
-  parameter logic [31:0] SPATZ_BOOT_ADDR          = 32'h1000_0000;  // Spatz bootrom base address
+  parameter logic [31:0] SPATZ_BOOT_ADDR          = BOOTROM_ADDR_START;  // Spatz bootrom base address
 `endif
-  parameter logic [31:0] SPATZ_BOOTROM_SIZE       = 32'h0000_0100;
+  parameter logic [31:0] SPATZ_BOOTROM_SIZE       = BOOTROM_ADDR_END - BOOTROM_ADDR_START;
   
   // Spatz TCDM parameters
   parameter int unsigned SPATZ_TCDM_ADDR_WIDTH = $clog2(magia_pkg::N_MEM_BANKS * magia_pkg::N_WORDS_BANK * magia_pkg::DATA_W / 8);  
@@ -269,7 +299,8 @@ package magia_tile_pkg;
 
   // Parameters used by the cv32e40px cores
   parameter bit          FPU                 = 1'b1;                                    // Enable FPU (main feature)
-  parameter logic[31:0]  DM_HALT_ADDR        = 32'h1A110800;                            // Debug module halt address
+  parameter logic[31:0]  DM_HALT_OFFSET      = DEBUG_OFFSET + 32'h800;                  // Debug module halt address in the mesh window
+  parameter logic[31:0]  DM_EXCEPTION_OFFSET = DEBUG_OFFSET + 32'h808;                  // Debug module exception address in the mesh window
 
   `ifdef ZFINX_CTRL
     localparam bit ZFINX_CTRL_PARAM    = `ZFINX_CTRL;
@@ -395,7 +426,7 @@ package magia_tile_pkg;
   typedef struct packed {
     int unsigned num_sbr;    // Number of subordinates attached to the crossbar
     int unsigned num_rules;  // Number of address decode rules
-    int unsigned l2;         // AXI crossbar (L2) port - must stay 0: it is the crossbar default port
+    int unsigned l2;         // AXI crossbar port - must stay 0: it is the crossbar default port
     int unsigned l1;         // L1 SPM (HCI) port
     int unsigned eu;         // Event Unit port (control core)
     int unsigned ctrl;       // Control port (every control-register unit, see ctrl_map_t)
@@ -413,8 +444,8 @@ package magia_tile_pkg;
       ret.cluster_eu = 4;
     end
     ret.num_sbr = 4 + 32'(cfg.EnCluster);
-    // L2, L1, reserved, stack, EU and the control window around it, plus the cluster EU
-    ret.num_rules = 7 + 32'(cfg.EnCluster);
+    // Local TCDM alias, own L1, EU and the three control ranges, plus the cluster EU
+    ret.num_rules = 6 + 32'(cfg.EnCluster);
     return ret;
   endfunction
 
@@ -434,6 +465,7 @@ package magia_tile_pkg;
   localparam int unsigned EU_OTHER_FSYNC_DONE    = 24;
   localparam int unsigned EU_OTHER_A2O_START     = 28;
   localparam int unsigned EU_OTHER_O2A_START     = 29;
+  localparam int unsigned EU_OTHER_MAILBOX_RCV   = 30;
 
   typedef struct packed {
     logic [1:0] evt;    // evt[0]: engine event (RedMulE evt_o); evt[1]: reserved, always 0
@@ -525,7 +557,7 @@ package magia_tile_pkg;
     logic[magia_pkg::ADDR_W-1:0] end_addr;
   } obi_xbar_rule_t;
 
-  // TCDM ranges taken by the dedicated HCI ports: the private reserved and stack regions, the shared L1
+  // TCDM ranges taken by the dedicated HCI ports: the local alias, stack included, and the own L1
   localparam int unsigned NUM_TCDM_RULES = 2;
 
   typedef obi_xbar_rule_t [CTRL_MAX_UNITS-1:0] ctrl_rules_t;
@@ -607,14 +639,6 @@ package magia_tile_pkg;
   } core_cache_instr_rsp_t;
 
   typedef enum logic[2:0]{
-    AXI_XBAR_STACK_IDX    = 4,
-    AXI_XBAR_RESERVED_IDX = 3,
-    AXI_XBAR_L1SPM_IDX    = 2,
-    AXI_XBAR_BOOTROM_IDX  = 1, 
-    AXI_XBAR_L2_IDX       = 0
-  } axi_mem_array_idx_e;
-
-  typedef enum logic[2:0]{
     AXI_SLV_CLUSTER_INSTR_IDX = 4,
     AXI_SLV_SPATZ_INSTR_IDX   = 3,
     AXI_SLV_EXT_IDX           = 2,
@@ -626,7 +650,8 @@ package magia_tile_pkg;
   typedef enum logic[1:0]{
     AXI_MST_EXT_IDX     = 0,
     AXI_MST_OBI_IDX     = 1,
-    AXI_MST_BOOTROM_IDX = 2
+    AXI_MST_MAILBOX_IDX = 2,
+    AXI_MST_BOOTROM_IDX = 3
   } axi_xbar_mst_idx_e;
 
 
@@ -701,6 +726,8 @@ package magia_tile_pkg;
  
   `AXI_TYPEDEF_ALL_CT(axi_xbar_slv, axi_xbar_slv_req_t, axi_xbar_slv_rsp_t, logic[magia_pkg::ADDR_W-1:0], logic[AXI_ID_W-1:0], logic[magia_pkg::DATA_W-1:0], logic[magia_pkg::STRB_W-1:0], logic[AXI_U_W-1:0])
 
+  `AXI_LITE_TYPEDEF_ALL_CT(mailbox_axi_lite, mailbox_axi_lite_req_t, mailbox_axi_lite_rsp_t, logic[magia_pkg::ADDR_W-1:0], logic[magia_pkg::DATA_W-1:0], logic[magia_pkg::STRB_W-1:0])
+
   `HCI_TYPEDEF_REQ_T(idma_hci_req_t, logic[iDMA_AddrWidth-1:0], logic[iDMA_DataWidth-1:0], logic[iDMA_StrbWidth-1:0], logic[iDMA_UserWidth-1:0], logic[IW-1:0], logic[0:0], logic[0:0])
   `HCI_TYPEDEF_RSP_T(idma_hci_rsp_t, logic[iDMA_DataWidth-1:0], logic[iDMA_UserWidth-1:0], logic[IW-1:0], logic[0:0], logic[0:0])
   
@@ -725,6 +752,7 @@ package magia_tile_pkg;
     int unsigned num_mst;   // Number of AXI xbar master ports
     int unsigned ext;       // to NoC          (always, index 0)
     int unsigned obi;       // to internal OBI (always, index 1)
+    int unsigned mailbox;   // to the mailbox  (always, index 2)
     int unsigned bootrom;   // to Spatz bootrom (valid iff EnSpatzCC)
   } axi_xbar_mst_map_t;
 
@@ -737,6 +765,8 @@ package magia_tile_pkg;
     idx = idx + 1;
     ret.obi = idx;
     idx = idx + 1;
+    ret.mailbox = idx;
+    idx = idx + 1;
     if (cfg.EnSpatzCC) begin
       ret.bootrom = idx;
       idx = idx + 1;
@@ -746,7 +776,8 @@ package magia_tile_pkg;
   endfunction
 
   function automatic int unsigned gen_axi_xbar_num_rules(magia_tile_cfg_t cfg);
-    return 1 + 32'(cfg.EnSpatzCC);
+    // Own L1 and mailbox, plus the Spatz bootrom
+    return 2 + 32'(cfg.EnSpatzCC);
   endfunction
 
   function automatic axi_pkg::xbar_cfg_t gen_axi_xbar_cfg(magia_tile_cfg_t cfg);

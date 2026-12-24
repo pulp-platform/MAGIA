@@ -22,9 +22,9 @@
 
 #include "magia_coll_utils.h"
 
-#define REDUCE_OFFSET (0x1000)
+#define REDUCE_OFFSET (0x000)
 
-#define FLOO_SYNC_OFFSET (0x2000)
+#define FLOO_SYNC_OFFSET (0x800)
 #define FLOO_SYNC_PATTERN 3
 
 #define DESTINATION_HART_ID 0
@@ -51,7 +51,7 @@ int main() {
   */
   if(GET_Y_ID(get_hartid()) == GET_Y_ID(DESTINATION_HART_ID)){
     printf("Summing...\n");
-    mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+    mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, REDUCE_OFFSET)) = unreduced_data;
   }
 
   /*
@@ -62,7 +62,7 @@ int main() {
     * Compute the expected reduction result and check it against the final result.
     */
     reduced_data = unreduced_data * MESH_X_TILES;
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("SUM TEST PASSED\n");
   }
 
@@ -75,7 +75,7 @@ int main() {
     printf("Barrier...\n");
     set_collective_mask(gen_collective_mask(ROW));
     set_collective_op(LSBAND);
-    mmio32(COLLECTIVE_ADDR_OFFSET + L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + FLOO_SYNC_OFFSET) = FLOO_SYNC_PATTERN;
+    mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, FLOO_SYNC_OFFSET)) = FLOO_SYNC_PATTERN;
   }
 
 
@@ -94,7 +94,7 @@ int main() {
   */
   if(GET_Y_ID(get_hartid()) == GET_Y_ID(DESTINATION_HART_ID)){
     printf("Multiplying...\n");
-    mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+    mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, REDUCE_OFFSET)) = unreduced_data;
   }
 
   /*
@@ -107,7 +107,7 @@ int main() {
     reduced_data = unreduced_data;
     for(int i = 0; i < (MESH_X_TILES-1); i++)
       reduced_data = reduced_data*unreduced_data;
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("MUL TEST PASSED\n");
   }
 

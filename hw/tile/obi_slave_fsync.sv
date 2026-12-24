@@ -57,6 +57,7 @@ module obi_slave_fsync
   logic sync_trigger;
   logic done;
   logic addr_match;
+  logic addr_err;
 
   core_obi_data_rsp_t obi_rsp_d;  // Response computed in the address phase
   logic     rvalid_q;
@@ -92,6 +93,7 @@ module obi_slave_fsync
 
   assign addr_match = (obi_req_i.a.addr >= BASE_ADDR) & 
                       (obi_req_i.a.addr < BASE_ADDR + 32'h100);
+  assign addr_err   = obi_req_i.req & (obi_req_i.a.addr > BASE_ADDR + STATUS_REG_OFFSET + 32'h3);
 
   assign done_o  = done;
   assign error_o = ht_fsync_if_o.error | hn_fsync_if_o.error | 
@@ -139,7 +141,7 @@ module obi_slave_fsync
       // OBI protocol: assign response ID and optional fields
       obi_rsp_d.r.rid = obi_req_i.a.aid;
       obi_rsp_d.r.r_optional = '0;
-      obi_rsp_d.r.err = 1'b0;
+      obi_rsp_d.r.err = addr_err;
       
       if (obi_req_i.a.we) begin
         // Write operation
@@ -186,6 +188,11 @@ module obi_slave_fsync
     obi_rsp_o.gnt    = obi_rsp_d.gnt;
     obi_rsp_o.rvalid = rvalid_q;
   end
+
+`ifndef SYNTHESIS
+  assert property (@(posedge clk_i) disable iff (!rst_ni) !addr_err)
+    else $fatal(1, "obi_slave_fsync: access to unmapped control register 0x%08x", obi_req_i.a.addr);
+`endif
 
 /*******************************************************/
 /**               OBI Interface Logic End             **/

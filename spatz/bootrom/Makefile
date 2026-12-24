@@ -66,6 +66,7 @@ OBJDUMP = $(LLVM_PATH)/bin/llvm-objdump
 CFLAGS  = --target=$(ISA)$(XLEN)-unknown-elf -march=$(ARCH)$(XLEN)$(XTEN) -mabi=$(ABI)$(XABI)
 CFLAGS += -DSPATZ_RVD=$(SPATZ_RVD) -DSPATZ_VLEN=$(SPATZ_VLEN) -DSPATZ_N_IPU=$(SPATZ_N_IPU) -DSPATZ_N_FPU=$(SPATZ_N_FPU) -DSPATZ_XDIVSQRT=$(SPATZ_XDIVSQRT) -DSPATZ_XDMA=$(SPATZ_XDMA) -DSPATZ_RVF=$(SPATZ_RVF) -DSPATZ_RVV=$(SPATZ_RVV)
 CFLAGS += -static -nostartfiles -nostdlib -O2 -g -Wall -Wextra
+CFLAGS += -I../../sw/utils
 
 # Linker flags
 LDFLAGS = -T spatz_init.ld -fuse-ld=lld

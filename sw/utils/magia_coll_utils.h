@@ -28,9 +28,12 @@
 #define COLLECTIVE_MASK_OFFSET   (COLL_CTRL_BASE + 0x00)
 #define COLLECTIVE_OP_OFFSET    (COLL_CTRL_BASE + 0x04)
 
-#define COLLECTIVE_ADDR_OFFSET (0xB0000000)
+/* A narrow collective is a write to the page of a tile; every destination finds it in its own L1.
+ * The page takes no other access, and off is below NARROW_COLL_SIZE. */
+#define NARROW_COLL_PAGE_ADDR(id, off) (L1_BASE + (id)*L1_TILE_OFFSET + NARROW_COLL_PAGE_OFFSET + (off))
+#define NARROW_COLL_L1_ADDR(id, off)   (L1_BASE + (id)*L1_TILE_OFFSET + NARROW_COLL_L1_OFFSET + (off))
 
-#define MASK_OFFSET 20
+#define MASK_OFFSET 21  /* log2(L1_TILE_OFFSET) */
 
 #define MULTICAST 1
 #define LSBAND 2

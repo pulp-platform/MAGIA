@@ -1,6 +1,7 @@
 name: axi_nw_mesh_1x2
 description: "Configuration file for a 1x2 MAGIA Mesh NoC"
 network_type: "narrow-wide"
+network_ordering: "row_major"
 
 routing:
   route_algo: "XY"
@@ -39,8 +40,8 @@ protocols:
 endpoints:
   - name: "magia_tile"
     addr_range:
-      base: 0x0000_0000
-      size: 0x0010_0000
+      base: 0x2000_0000
+      size: 0x0020_0000
     mgr_port_protocol:
       - "narrow_data_slv"
       - "wide_data_slv"
@@ -51,8 +52,8 @@ endpoints:
   - name: "L2"
     array: [1]
     addr_range:
-      base: 0xC000_0000
-      size: 0x2000_0000
+      base: 0x8000_0000
+      size: 0x8000_0000
     sbr_port_protocol:
       - "narrow_data_mst"
       - "wide_data_mst"

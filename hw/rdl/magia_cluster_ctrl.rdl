@@ -1,0 +1,75 @@
+/*
+ * Copyright (C) 2026 ETH Zurich, University of Bologna and Fondazione Chips-IT
+ *
+ * Licensed under the Solderpad Hardware License, Version 0.51
+ * (the "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *     http://solderpad.org/licenses/SHL-0.51
+ *
+ * Unless required by applicable law or agreed to in writing, software, hardware
+ * and materials distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * SPDX-License-Identifier: SHL-0.51
+ *
+ * Author: Luca Balboni, Fondazione Chips-IT
+ *
+ * PULP cluster control registers: boot, task dispatch and completion
+ */
+
+`ifndef MAGIA_CLUSTER_CTRL_RDL
+`define MAGIA_CLUSTER_CTRL_RDL
+
+addrmap magia_cluster_ctrl {
+  name = "PULP cluster control";
+  default regwidth = 32;
+  default sw = rw;
+  default hw = r;
+
+  reg {
+    desc = "Any non-zero value enables the fetch of every core, sticky in the cores; a write resets READY";
+    field { swmod; } en[31:0] = 0x0;
+  } fetch_en @0x00;
+
+  reg {
+    desc = "Boot address of every core";
+    field {} addr[31:0] = 0x8C000080;
+  } binary @0x04;
+
+  reg {
+    desc = "Core 0 writes 1 when the task ends: one-cycle pulse to the Event Unit of the control core";
+    field { singlepulse; } done[0:0] = 0x0;
+  } done @0x08;
+
+  reg {
+    desc = "Task entry point";
+    default hw = na;
+    field {} addr[31:0] = 0x0;
+  } taskbin @0x0C;
+
+  reg {
+    desc = "Task argument";
+    default hw = na;
+    field {} data[31:0] = 0x0;
+  } data @0x10;
+
+  reg {
+    desc = "A non-zero write of the control core dispatches to core 0, which writes 0 to acknowledge";
+    field { swmod; } start[31:0] = 0x0;
+  } start @0x14;
+
+  reg {
+    desc = "Reads 1 once every core has written it after its boot";
+    field { hw = w; swmod; precedence = hw; } ready[0:0] = 0x0;
+  } ready @0x18;
+
+  reg {
+    desc = "Task exit code, written before DONE";
+    default hw = na;
+    field {} code[31:0] = 0x0;
+  } return @0x1C;
+};
+
+`endif

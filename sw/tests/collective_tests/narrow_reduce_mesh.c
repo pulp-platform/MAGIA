@@ -29,9 +29,9 @@
 
 #include "magia_coll_utils.h"
 
-#define REDUCE_OFFSET (0x1000)
+#define REDUCE_OFFSET (0x000)
 
-#define FLOO_SYNC_OFFSET (0x2000)
+#define FLOO_SYNC_OFFSET (0x800)
 #define FLOO_SYNC_PATTERN 3
 
 #define DESTINATION_HART_ID 0
@@ -57,7 +57,7 @@ int main() {
   * Nodes in each column perform a reduction targeting the topmost node of that column. 
   * The target hart ID is computed using GET_X_ID(get_hartid()).
   */
-  mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + GET_X_ID(get_hartid())*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+  mmio32(NARROW_COLL_PAGE_ADDR(GET_X_ID(get_hartid()), REDUCE_OFFSET)) = unreduced_data;
 
   /*
   * If the current node is a topmost node, it is expected to be the destination of a reduction operation. 
@@ -68,7 +68,7 @@ int main() {
     * Receive the final reduced data over the column
     */
     reduced_data = unreduced_data * MESH_X_TILES;
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("Summing over column complete\n");
 
     /*
@@ -77,8 +77,8 @@ int main() {
     set_collective_mask(gen_collective_mask(ROW));
 
     printf("Summing over row...\n");
-    unreduced_data = mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET);
-    mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+    unreduced_data = mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET));
+    mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, REDUCE_OFFSET)) = unreduced_data;
   }
 
   /*
@@ -89,7 +89,7 @@ int main() {
     * Compute the expected reduction result and check it against the final result.
     */
     reduced_data = unreduced_data * MESH_Y_TILES;
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("Summing over row complete\n");
     printf("SUM TEST PASSED | RESULT 0x%x\n", reduced_data);
   }
@@ -102,7 +102,7 @@ int main() {
   printf("Barrier...\n");
   set_collective_mask(gen_collective_mask(ALL));
   set_collective_op(LSBAND);
-  mmio32(COLLECTIVE_ADDR_OFFSET + L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + FLOO_SYNC_OFFSET) = FLOO_SYNC_PATTERN;
+  mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, FLOO_SYNC_OFFSET)) = FLOO_SYNC_PATTERN;
 
 
 
@@ -121,7 +121,7 @@ int main() {
   * Nodes in each column perform a reduction targeting the topmost node of that column. 
   * The target hart ID is computed using GET_X_ID(get_hartid()).
   */
-  mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + GET_X_ID(get_hartid())*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+  mmio32(NARROW_COLL_PAGE_ADDR(GET_X_ID(get_hartid()), REDUCE_OFFSET)) = unreduced_data;
 
   /*
   * If the current node is a topmost node, it is expected to be the destination of a reduction operation. 
@@ -135,7 +135,7 @@ int main() {
     for(int i = 0; i < (MESH_X_TILES-1); i++)
       reduced_data = reduced_data*unreduced_data;
 
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("Multiplying over column complete\n");
 
     /*
@@ -144,8 +144,8 @@ int main() {
     set_collective_mask(gen_collective_mask(ROW));
     
     printf("Multiplying over row...\n");
-    unreduced_data = mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET);
-    mmio32(COLLECTIVE_ADDR_OFFSET +  L1_BASE + DESTINATION_HART_ID*L1_TILE_OFFSET + REDUCE_OFFSET) = unreduced_data;
+    unreduced_data = mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET));
+    mmio32(NARROW_COLL_PAGE_ADDR(DESTINATION_HART_ID, REDUCE_OFFSET)) = unreduced_data;
   }
 
   /*
@@ -159,7 +159,7 @@ int main() {
     for(int i = 0; i < (MESH_Y_TILES-1); i++)
       reduced_data = reduced_data*unreduced_data;
 
-    while(mmio32(L1_BASE + get_hartid()*L1_TILE_OFFSET + REDUCE_OFFSET) != reduced_data) {};
+    while(mmio32(NARROW_COLL_L1_ADDR(get_hartid(), REDUCE_OFFSET)) != reduced_data) {};
     printf("Multiplying over row complete\n");
     printf("MUL TEST PASSED | RESULT 0x%x\n", reduced_data);
   }

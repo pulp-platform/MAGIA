@@ -1,0 +1,42 @@
+/*
+ * Copyright (C) 2026 ETH Zurich, University of Bologna and Fondazione Chips-IT
+ *
+ * Licensed under the Solderpad Hardware License, Version 0.51
+ * (the "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *     http://solderpad.org/licenses/SHL-0.51
+ *
+ * Unless required by applicable law or agreed to in writing, software, hardware
+ * and materials distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * SPDX-License-Identifier: SHL-0.51
+ *
+ * Author: Luca Balboni, Fondazione Chips-IT
+ *
+ * Collective control registers: mask and operation of the narrow collectives
+ */
+
+`ifndef MAGIA_COLL_CTRL_RDL
+`define MAGIA_COLL_CTRL_RDL
+
+addrmap magia_coll_ctrl {
+  name = "Collective control";
+  default regwidth = 32;
+  default sw = rw;
+  default hw = r;
+
+  reg {
+    desc = "Tile-id bits of the address that the collective does not compare";
+    field {} mask[31:0] = 0x0;
+  } coll_mask @0x0;
+
+  reg {
+    desc = "Collective operation (floo_pkg::collect_op_e), 0 is Unicast";
+    field {} op[3:0] = 0x0;
+  } coll_op @0x4;
+};
+
+`endif

@@ -123,6 +123,12 @@ package magia_noc_pkg;
             end
         endcase
 
+        // Without mask bits (L2 ports) floo_meta_buffer would OR the port id into the address: base_id cancels it
+        for (int unsigned i = 0; i < SamNumRules; i++) begin
+            if (CollectiveSam[i].idx.mask_x.len == 0) CollectiveSam[i].idx.mask_x.base_id = 32'(CollectiveSam[i].idx.id.x);
+            if (CollectiveSam[i].idx.mask_y.len == 0) CollectiveSam[i].idx.mask_y.base_id = 32'(CollectiveSam[i].idx.id.y);
+        end
+
         return CollectiveSam;
     endfunction
 

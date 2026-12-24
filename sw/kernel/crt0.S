@@ -20,6 +20,8 @@
  *          Francesco Conti, ETHZ & UNIBO
  */
 
+#include "magia_addrmap.h"
+
   .section .text
   .global _start
 _start:
@@ -83,7 +85,7 @@ _start:
 
 skip_bss_clear:
 
-  /* Stack: top of slot 0 at _stack_start (0x1C000), the PULP harts take the 2 KB slots below */
+  /* Stack: top of slot 0 at _stack_start (0xFC000), the PULP harts take the 2 KB slots below */
   la   x2, _stack_start
 
 .section .text
@@ -118,7 +120,7 @@ exit:
  add     a1, a1, a0
  add     a1, a1, a0
  sh      s0, 0(a1)
- li      a1, 0x00000738   /* EU_CORE_EVENT_WAIT */
+ li      a1, MAGIA_LOCAL_EU_BASE_ADDR + 0x38   /* EU_CORE_EVENT_WAIT */
  cv.elw	 zero, 0(a1)
 
 .section .vectors, "ax"

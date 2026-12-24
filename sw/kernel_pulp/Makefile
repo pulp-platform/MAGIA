@@ -51,14 +51,14 @@ ARCH_FLAGS = -march=$(ARCH)$(XLEN)$(XTEN) -mabi=$(ABI)$(XLEN)$(XABI)
 # -msmall-data-limit=0: never use gp/zero-relative addressing for globals.
 #     Required because the PIC binary is linked with ORIGIN=0, so .sdata
 #     symbols would otherwise be accessed via `lw rd, imm(zero)`, which
-#     hits MMIO addresses (iDMA CTRL at 0x200-0x5FF) instead of the
+#     hits MMIO addresses (iDMA CTRL at 0x180000-0x1803FF) instead of the
 #     embedded binary's relocated data section.
 # -mno-relax: prevent the linker from collapsing auipc+addi back into li
 #     for small absolute values (would also break PIC at runtime).
 # -fno-jump-tables: switch statements otherwise compile to a jump table
 #     whose base address is referenced ABSOLUTELY (e.g. `li a4, 0x618`).
 #     Since this binary is linked at ORIGIN=0 but copied/relocated to
-#     0xCC00_xxxx at runtime without a dynamic loader, that absolute base
+#     0x8C00_xxxx at runtime without a dynamic loader, that absolute base
 #     is never fixed up: the indirect jump lands in unmapped space and the
 #     cluster icache stalls forever on a fill that loops in the NoC.
 #     Forcing compare-chains keeps every branch PC-relative (PIC-safe).
@@ -68,6 +68,7 @@ CFLAGS     = $(ARCH_FLAGS) -O2 -g -Wall -Wextra -Wno-unused-parameter \
              -ffunction-sections -fdata-sections \
              -fPIE -mcmodel=medany \
              -fno-jump-tables \
+             -fno-delete-null-pointer-checks \
              -msmall-data-limit=0 \
              -mno-relax \
              -nostartfiles -nostdlib \
@@ -122,7 +123,7 @@ dirs:
 
 $(CRT0_OBJ): $(CRT0)
 	@echo "[PULP] Compiling crt0..."
-	$(CC) $(ARCH_FLAGS) -DPULP_CORE_COUNT=$(PULP_CORE_COUNT) -c -o $@ $(CRT0)
+	$(CC) $(ARCH_FLAGS) -I../utils -DPULP_CORE_COUNT=$(PULP_CORE_COUNT) -c -o $@ $(CRT0)
 
 $(ELF): $(CRT0_OBJ) $(TASK_SRCS) $(KERNEL_DIR)/pulp_program.ld $(KERNEL_DIR)/Makefile
 	@if [ -z "$(TASK_SRCS)" ]; then \
