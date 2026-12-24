@@ -40,6 +40,14 @@ general:
     testbench: mesh
     sims: [questa, verilator]
     requires: []
+  addr_map_test:
+    testbench: mesh
+    sims: [questa, verilator]
+    requires: []
+  addr_map_masters_test:
+    testbench: mesh
+    sims: [questa, verilator]
+    requires: []
   hetero_mesh_test:
     testbench: mesh
     sims: [questa, verilator]
