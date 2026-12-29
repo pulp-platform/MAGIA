@@ -93,6 +93,30 @@ localparam longint unsigned MAGIA_TILE_TILE_CTRL_BASE_ADDR = 64'h20100000;
 localparam longint unsigned MAGIA_TILE_TILE_CTRL_SIZE      = 64'h00000018;
 
 
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CLK_GATE_BASE_ADDR = 64'h20100000;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CLK_GATE_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_CC_BASE_ADDR = 64'h20100004;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_CC_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_SC_BASE_ADDR = 64'h20100008;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_SC_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_PC_BASE_ADDR = 64'h2010000C;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_CRT0_PC_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_FETCH_EN_BASE_ADDR = 64'h20100010;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_FETCH_EN_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_EOC_BASE_ADDR = 64'h20100014;
+localparam longint unsigned MAGIA_TILE_TILE_CTRL_EOC_SIZE      = 64'h00000004;
+
+
 localparam longint unsigned MAGIA_TILE_MAILBOX_BASE_ADDR = 64'h20110000;
 localparam longint unsigned MAGIA_TILE_MAILBOX_SIZE      = 64'h00000100;
 
@@ -107,6 +131,18 @@ localparam longint unsigned MAGIA_TILE_DEBUG_SIZE      = 64'h00001000;
 
 localparam longint unsigned MAGIA_TILE_PRINT_ADDR_BASE_ADDR = 64'h20121000;
 localparam longint unsigned MAGIA_TILE_PRINT_ADDR_SIZE      = 64'h00000028;
+
+
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_CC_BASE_ADDR = 64'h20121000;
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_CC_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_SC_BASE_ADDR = 64'h20121004;
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_SC_SIZE      = 64'h00000004;
+
+
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_PC_BASE_ADDR = 64'h20121008;
+localparam longint unsigned MAGIA_TILE_PRINT_ADDR_PC_SIZE      = 64'h00000020;
 
 
 localparam longint unsigned MAGIA_TILE_RESERVED_BASE_ADDR = 64'h20130000;

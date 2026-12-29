@@ -100,6 +100,8 @@ int main(void) {
         /* 45 */ WRITE(T + 0x00100014),                        /* Last tile control register, reserved */
         /* 46 */ READ (T + 0x00121000),                        /* Print addresses, reserved */
         /* 47 */ WRITE(R + 0x00180000),
+        /* 48 */ READ (R + 0x00120000),                        /* Debug module of another tile */
+        /* 49 */ WRITE(R + 0x00121024),                        /* Last print address of another tile */
     };
     const uint32_t num_accesses = sizeof(accesses)/sizeof(accesses[0]);
 

@@ -289,12 +289,27 @@ Global region, the same addresses from everywhere:
 |--------------------|--------------------------------------------|-------|
 | *L1*               | `tile_base + 0x00_0000 ... 0x0E_FFFF`      | Reachable by every tile; the top 4 KiB receive the narrow collectives |
 | *Stack*            | `tile_base + 0x0F_0000 ... 0x0F_FFFF`      | Blocked, for the tile itself too |
-| *Tile control*     | `tile_base + 0x10_0000 ... 0x10_0017`      | Reserved, not implemented |
+| *Tile control*     | `tile_base + 0x10_0000 ... 0x10_0017`      | Address reserved, no hardware yet (registers below) |
 | *Mailbox*          | `tile_base + 0x11_0000 ... 0x11_00FF`      | Its receive interrupt is event 30 of the control-core Event Unit |
 | *Collective page*  | `tile_base + 0x11_1000 ... 0x11_1FFF`      | Narrow collective writes only |
-| *Debug module*     | `tile_base + 0x12_0000 ... 0x12_0FFF`      | Reserved, not implemented |
+| *Debug module*     | `tile_base + 0x12_0000 ... 0x12_0FFF`      | Address reserved, no hardware yet |
+| *Print addresses*  | `tile_base + 0x12_1000 ... 0x12_1027`      | Address reserved, no hardware yet (registers below) |
 | *L2*               | `0x8000_0000-0xFFFF_FFFF`                  | |
 | *Instructions*     | `0x8C00_0000-0x8C00_7FFF`                  | Instruction sub-region inside L2 |
+
+The tile control, the debug module and the print addresses belong to the global region, so every tile will reach them. Until their hardware lands, any access to them is answered with an error, and the boot, the end of computation and the prints go through the testbench and the L2 (`boot_addr_i`, *Test End* and *Print* below):
+
+| Register           | Address                   | Notes |
+|--------------------|---------------------------|-------|
+| *Clock gate*       | `tile_base + 0x10_0000`   | Whole isle, router excluded |
+| *CRT0 CC*          | `tile_base + 0x10_0004`   | Boot address of the control core |
+| *CRT0 SC*          | `tile_base + 0x10_0008`   | Boot address of the Spatz core |
+| *CRT0 PC*          | `tile_base + 0x10_000C`   | Boot address of the PULP cluster |
+| *Fetch enable*     | `tile_base + 0x10_0010`   | CC, SC and PC, one-hot |
+| *EoC*              | `tile_base + 0x10_0014`   | CC, SC and PC, one-hot |
+| *Print address CC* | `tile_base + 0x12_1000`   | |
+| *Print address SC* | `tile_base + 0x12_1004`   | |
+| *Print address PC* | `tile_base + 0x12_1008 + 4*n` | Core `n` of the PULP cluster, 0 to 7 |
 
 Every other address is answered with an error, and in simulation it stops the test. This includes the holes between the registers of a unit, except in RedMulE and in the Event Units, which decode their own registers. The accelerators and the iDMA reach the L1 without an address check: an address outside it wraps into the L1 and only a simulation assertion reports it. The vector loads and stores of Spatz are not checked at all, so software must keep them inside the L1 of its tile. The tile windows must end below the L2, so the map holds up to 16x16 tiles.
 

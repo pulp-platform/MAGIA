@@ -58,22 +58,39 @@ addrmap magia_local {
   external magia_region #(.Size(0x3_FF00)) reserved_high     @0x1C_0100;
 };
 
+// CC is the control core, SC the Spatz core, PC the PULP cluster
+addrmap magia_tile_ctrl {
+  external magia_region #(.Size(0x4))      clk_gate          @0x00;
+  external magia_region #(.Size(0x4))      crt0_cc           @0x04;
+  external magia_region #(.Size(0x4))      crt0_sc           @0x08;
+  external magia_region #(.Size(0x4))      crt0_pc           @0x0C;
+  external magia_region #(.Size(0x4))      fetch_en          @0x10;
+  external magia_region #(.Size(0x4))      eoc               @0x14;
+};
+
+addrmap magia_print_addr {
+  external magia_region #(.Size(0x4))      cc                @0x00;
+  external magia_region #(.Size(0x4))      sc                @0x04;
+  // One word per core of the PULP cluster
+  external magia_region #(.Size(0x20))     pc                @0x08;
+};
+
 // Reachable from every tile through the NoC
 addrmap magia_window {
   external magia_region #(.Size(0xF_0000)) l1                @0x00_0000;
   // Blocked for every tile, its owner included: the stack is reached through the local alias
   external magia_region #(.Size(0x1_0000)) stack             @0x0F_0000;
 
-  // Clock gate, boot addresses, fetch enable and end of computation: reserved
-  external magia_region #(.Size(0x18))     tile_ctrl         @0x10_0000;
+  // Tile control: global in the map, no hardware behind it yet
+  magia_tile_ctrl                          tile_ctrl         @0x10_0000;
 
   // Communication
   external magia_region #(.Size(0x100))    mailbox           @0x11_0000;
   external magia_region #(.Size(0x1000))   coll_page         @0x11_1000;
 
-  // Debug module and print addresses: reserved
+  // Debug module and print addresses: global in the map, no hardware behind them yet
   external magia_region #(.Size(0x1000))   debug             @0x12_0000;
-  external magia_region #(.Size(0x28))     print_addr        @0x12_1000;
+  magia_print_addr                         print_addr        @0x12_1000;
 
   external magia_region #(.Size(0xD_0000)) reserved          @0x13_0000;
 };
