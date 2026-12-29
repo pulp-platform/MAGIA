@@ -289,35 +289,46 @@ Global region, the same addresses from everywhere:
 |--------------------|--------------------------------------------|-------|
 | *L1*               | `tile_base + 0x00_0000 ... 0x0E_FFFF`      | Reachable by every tile; the top 4 KiB receive the narrow collectives |
 | *Stack*            | `tile_base + 0x0F_0000 ... 0x0F_FFFF`      | Blocked, for the tile itself too |
-| *Tile control*     | `tile_base + 0x10_0000 ... 0x10_0017`      | Address reserved, no hardware yet (registers below) |
+| *Tile control*     | `tile_base + 0x10_0000 ... 0x10_0017`      | Clock gate, boot addresses, fetch enable, end of computation (below) |
 | *Mailbox*          | `tile_base + 0x11_0000 ... 0x11_00FF`      | Its receive interrupt is event 30 of the control-core Event Unit |
 | *Collective page*  | `tile_base + 0x11_1000 ... 0x11_1FFF`      | Narrow collective writes only |
-| *Debug module*     | `tile_base + 0x12_0000 ... 0x12_0FFF`      | Address reserved, no hardware yet |
-| *Print addresses*  | `tile_base + 0x12_1000 ... 0x12_1027`      | Address reserved, no hardware yet (registers below) |
+| *Debug module*     | `tile_base + 0x12_0000 ... 0x12_0FFF`      | RISC-V debug module of the tile (below) |
+| *Print addresses*  | `tile_base + 0x12_1000 ... 0x12_1027`      | Where each core prints (below) |
 | *L2*               | `0x8000_0000-0xFFFF_FFFF`                  | |
 | *Instructions*     | `0x8C00_0000-0x8C00_7FFF`                  | Instruction sub-region inside L2 |
 
-The tile control, the debug module and the print addresses belong to the global region, so every tile will reach them. Until their hardware lands, any access to them is answered with an error, and the boot, the end of computation and the prints go through the testbench and the L2 (`boot_addr_i`, *Test End* and *Print* below):
-
-| Register           | Address                   | Notes |
-|--------------------|---------------------------|-------|
-| *Clock gate*       | `tile_base + 0x10_0000`   | Whole isle, router excluded |
-| *CRT0 CC*          | `tile_base + 0x10_0004`   | Boot address of the control core |
-| *CRT0 SC*          | `tile_base + 0x10_0008`   | Boot address of the Spatz core |
-| *CRT0 PC*          | `tile_base + 0x10_000C`   | Boot address of the PULP cluster |
-| *Fetch enable*     | `tile_base + 0x10_0010`   | CC, SC and PC, one-hot |
-| *EoC*              | `tile_base + 0x10_0014`   | CC, SC and PC, one-hot |
-| *Print address CC* | `tile_base + 0x12_1000`   | |
-| *Print address SC* | `tile_base + 0x12_1004`   | |
-| *Print address PC* | `tile_base + 0x12_1008 + 4*n` | Core `n` of the PULP cluster, 0 to 7 |
-
 Every other address is answered with an error, and in simulation it stops the test. This includes the holes between the registers of a unit, except in RedMulE and in the Event Units, which decode their own registers. The accelerators and the iDMA reach the L1 without an address check: an address outside it wraps into the L1 and only a simulation assertion reports it. The vector loads and stores of Spatz are not checked at all, so software must keep them inside the L1 of its tile. The tile windows must end below the L2, so the map holds up to 16x16 tiles.
+
+The global registers of a tile ([hw/rdl/magia_tile_ctrl.rdl](hw/rdl/magia_tile_ctrl.rdl)) are reachable from every tile, the tile itself included, with 32-bit accesses of the cores (not from the iDMA, not with atomics). After reset they change nothing: the testbench pins still boot the control cores.
+
+| Offset      | Register   | Reset         | Behaviour |
+|-------------|------------|---------------|-----------|
+| `0x10_0000` | CLK_GATE   | `0`           | Bit 0: 1 stops the clock of the isle, once its open transactions are over; the router and these registers keep running. Bit 1 (read only): the isle is stopped |
+| `0x10_0004` | CRT0_CC    | `0x8C00_0080` | Boot address of the control core |
+| `0x10_0008` | CRT0_SC    | `0`           | Boot address of Spatz, loaded into its TASKBIN |
+| `0x10_000C` | CRT0_PC    | `0x8C00_0080` | Boot address of the PULP cluster, loaded into its BINARY |
+| `0x10_0010` | FETCH_EN   | `0`           | Bit 0 control core, 1 Spatz, 2 cluster: a change from 0 to 1 starts it from its CRT0, unless its tile already started it. Writing 0 does not stop a core |
+| `0x10_0014` | EOC        | `0`           | Same bits. Writing 1 sets a bit, the end of a task sets those of Spatz and of the cluster; writing 1 to the same bit of FETCH_EN clears it |
+| `0x12_1000` | PRINT_ADDR | `0xFFFF_0004` | One word for each core: control core, Spatz, then the cluster cores. Storage for the software, the hardware does not use it |
+
+An access to a stopped isle gets an error, and what the isle was about to send waits. Stop only a tile that is not waiting in a FractalSync barrier or in a collective operation, because its answer would be lost. While the isle is stopped only the last value of FETCH_EN counts, and it takes effect when the isle starts again.
+
+Each tile has a RISC-V debug module ([riscv-dbg](https://github.com/pulp-platform/riscv-dbg)) in its debug slot. It halts, inspects and resumes the control core (hart 0 of the debug module) and the cores of the PULP cluster (hart `4 + n` for core `n`). The debugger reaches it through JTAG: the TAPs of the tiles are chained from tile 0, next to TDI, to the last tile, next to TDO, each with a 5-bit instruction register.
+
+- Memory is accessed through a halted core (program buffer): the system bus access of the debug module answers with an error.
+- A core halted while it sleeps in `cv.elw` reports `ebreak` as the cause in `dcsr` (CV32E40PX behavior).
+- The debug module does not reset the tile (`ndmreset` is not connected). The harts of a stopped isle, those not started yet and harts 1 to 3, which have no core, are reported as unavailable.
+- Software breakpoints are not reliable: `fence.i` does not flush the instruction caches, which may still hold the old instruction. Use the hardware trigger of the core or the single step.
+- Select a hart with a write of `dmcontrol` before the write that resumes it: `riscv-dbg` loses a resume that also changes the hart.
+- Spatz is not a hart of the debug module, because its core has a fixed debug address.
+- The cluster cores are debugged only when their hart ids are below 1024 (up to 8x8 tiles with 8 cores) and both their number and the first of them are multiples of 4, as the debug ROM requires.
 
 Software/test utility addresses (used by SW runtime and testbench VIP):
 
 | Region            | Address                                    | Notes |
 |-------------------|--------------------------------------------|-------|
 | *Test End*        | `0xCCFF_0000`                              | Exit code location used by SW runtime/tests |
+| *Test Debugger*   | `0xCCFE_0000 ... 0xCCFE_0007`              | Request to the JTAG debugger of the testbench (`magia_jtag_vip.sv`), written by `debug_test` |
 | *String (utoa)*   | `0x000F_0000`                              | String scratch location (`STACK_START + STR_OFFSET`) |
 | *Print (stderr)*  | `0xFFFF_0000`                              | Memory-mapped stderr sink in simulation VIP |
 | *Print (stdio)*   | `0xFFFF_0004`                              | Memory-mapped stdio sink in simulation VIP |
