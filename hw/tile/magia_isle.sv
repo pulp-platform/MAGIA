@@ -1942,7 +1942,7 @@ module magia_isle
       .AxiAddrWidth   ( magia_tile_pkg::CLUSTER_FILL_AW        ),
       .AxiDataWidth   ( magia_tile_pkg::CLUSTER_FILL_DW        )
     ) cluster_icache_top_i (
-      .clk_i                ( clk_i                      ),
+      .clk_i                ( sys_clk                    ),
       .rst_ni               ( rst_ni                     ),
       .fetch_req_i          ( cluster_cache_req          ),
       .fetch_addr_i         ( cluster_cache_addr         ),
