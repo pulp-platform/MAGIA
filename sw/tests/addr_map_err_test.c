@@ -24,6 +24,7 @@
 #include "magia_utils.h"
 #include "magia_coll_utils.h"
 #include "idma_mm_utils.h"
+#include "tile_ctrl_utils.h"
 
 #ifndef ERR_CASE
 #define ERR_CASE 0
@@ -79,8 +80,8 @@ int main(void) {
         /* 24 */ WRITE(T + L1_TILE_OFFSET/2 - 4),
         /* 25 */ READ (R + MAGIA_TILE_L1_SIZE),                /* Stack of another tile */
         /* 26 */ WRITE(R + MAGIA_TILE_L1_SIZE),
-        /* 27 */ READ (T + 0x00100000),                        /* Tile control, reserved */
-        /* 28 */ READ (R + 0x00100000),
+        /* 27 */ READ (TILE_CTRL_REG(get_hartid(), TILE_EOC_OFFSET) + 4),  /* After the tile control */
+        /* 28 */ READ (R + 0x00100018),
         /* 29 */ READ (T + 0x00110100),                        /* After the mailbox */
         /* 30 */ READ (R + 0x00110100),
         /* 31 */ READ (T + 0x00110088),                        /* In the mailbox, no register */
@@ -89,7 +90,7 @@ int main(void) {
         /* 34 */ WRITE(T + NARROW_COLL_PAGE_OFFSET),           /* No collective operation set */
         /* 35 */ WRITE(R + NARROW_COLL_PAGE_OFFSET),
         /* 36 */ WRITE(T + NARROW_COLL_PAGE_OFFSET + NARROW_COLL_SIZE),
-        /* 37 */ READ (T + 0x00120800),                        /* Debug module */
+        /* 37 */ READ (R + 0x00121028),                        /* After the print addresses of another tile */
         /* 38 */ READ (T + L1_TILE_OFFSET - 4),
         /* 39 */ READ (R + L1_TILE_OFFSET - 4),
         /* 40 */ READ (IDMA_BASE + 0xCC),                      /* In the slot, no register */
@@ -97,11 +98,10 @@ int main(void) {
         /* 42 */ READ (FSYNC_BASE + 0x10),                     /* In the slot, no register */
         /* 43 */ WRITE(FSYNC_END - 3),
         /* 44 */ READ (0x10000000),                            /* ROM of the old map */
-        /* 45 */ WRITE(T + 0x00100014),                        /* Last tile control register, reserved */
-        /* 46 */ READ (T + 0x00121000),                        /* Print addresses, reserved */
+        /* 45 */ WRITE(T + 0x0011FFFC),                        /* Before the debug module */
+        /* 46 */ READ (T + 0x00121028),                        /* After the print addresses */
         /* 47 */ WRITE(R + 0x00180000),
-        /* 48 */ READ (R + 0x00120000),                        /* Debug module of another tile */
-        /* 49 */ WRITE(R + 0x00121024),                        /* Last print address of another tile */
+        /* 48 */ READ (R + 0x0011FFFC),                        /* Before the debug module of another tile */
     };
     const uint32_t num_accesses = sizeof(accesses)/sizeof(accesses[0]);
 
@@ -119,6 +119,15 @@ int main(void) {
             case 3: dma(1, L2_BASE + 0x00800000, STACK_END + 1);                  break;  /* L1 side after the TCDM */
             case 4: dma(1, L2_BASE + 0x00800000, T + MAGIA_TILE_L1_SIZE);         break;  /* L1 side in the own stack */
             case 5: dma(0, R, L2_BASE + 0x00800000);                              break;  /* L1 side of another tile */
+            case 6: dma(1, TILE_CTRL_REG((get_hartid() + 1) % NUM_HARTS, 0), L1_LOCAL_BASE + 0x1000); break;  /* Registers from the wide NoC */
+            case 7:                                                                       /* L1 of a stopped tile */
+                if (get_hartid() == 0) {
+                    tile_stop(1);
+                    (void)mmio32(L1_BASE + L1_TILE_OFFSET);
+                } else {
+                    while (1);
+                }
+                break;
         }
     }
 

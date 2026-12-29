@@ -48,6 +48,14 @@ general:
     testbench: mesh
     sims: [questa, verilator]
     requires: []
+  tile_ctrl_test:
+    testbench: mesh
+    sims: [questa, verilator]
+    requires: []
+  debug_test:
+    testbench: mesh
+    sims: [questa, verilator]
+    requires: []
   hetero_mesh_test:
     testbench: mesh
     sims: [questa, verilator]

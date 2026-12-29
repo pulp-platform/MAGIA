@@ -62,7 +62,7 @@ static void add_forbidden(volatile addr_list_t *lists, uint32_t own, uint32_t re
         {own + L1_TILE_OFFSET/2 - 4,               ADDR_LIST_W},
         {remote + MAGIA_TILE_L1_SIZE,              ADDR_LIST_R},
         {STACK_END + 1,                            ADDR_LIST_R},
-        {own + 0x00100000,                         ADDR_LIST_W},  /* Tile control, reserved */
+        {own + 0x00100018,                         ADDR_LIST_W},  /* After the tile control */
         {remote + NARROW_COLL_PAGE_OFFSET,         ADDR_LIST_R},  /* The page is write only */
         {ADDRMAP_END(LOCAL_SPATZ_BOOTROM) + 1,     ADDR_LIST_R},
         {MAGIA_L2_BASE_ADDR - 4,                   ADDR_LIST_W},
