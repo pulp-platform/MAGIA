@@ -371,7 +371,7 @@ verilate-run: all
 	  $(VERILATOR_BIN) \
 	    +INST_HEX=$(inst_hex_name) +DATA_HEX=$(data_hex_name) \
 	    +INST_ENTRY=$(inst_entry) +DATA_ENTRY=$(data_entry) \
-	    +BOOT_ADDR=$(boot_addr) +itb_file=$(itb_file) \
+	    +BOOT_ADDR=$(boot_addr) $(if $(filter 1,$(tile0_boot)),+TILE0_BOOT) +itb_file=$(itb_file) \
 	    $(foreach i,$(shell seq 0 $$(($(num_cores)-1))),+log_file_$(i)=$(log_path_$(i))) \
 	    $(if $(VERILATOR_FST),+FST=$(VERILATOR_FST),) \
 	    2>&1 | tee -i transcript

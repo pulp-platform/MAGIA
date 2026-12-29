@@ -12,6 +12,29 @@ package magia_spatz_ctrl_reg_pkg;
     localparam MAGIA_SPATZ_CTRL_REG_SIZE = 'h1c;
 
     typedef struct {
+        logic next;
+        logic we;
+    } magia_spatz_ctrl__clk_en__en__in_t;
+
+    typedef struct {
+        magia_spatz_ctrl__clk_en__en__in_t en;
+    } magia_spatz_ctrl__clk_en__in_t;
+
+    typedef struct {
+        logic [31:0] next;
+        logic we;
+    } magia_spatz_ctrl__taskbin__addr__in_t;
+
+    typedef struct {
+        magia_spatz_ctrl__taskbin__addr__in_t addr;
+    } magia_spatz_ctrl__taskbin__in_t;
+
+    typedef struct {
+        magia_spatz_ctrl__clk_en__in_t clk_en;
+        magia_spatz_ctrl__taskbin__in_t taskbin;
+    } magia_spatz_ctrl__in_t;
+
+    typedef struct {
         logic value;
     } magia_spatz_ctrl__clk_en__en__out_t;
 

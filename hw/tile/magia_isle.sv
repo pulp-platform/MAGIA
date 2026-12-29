@@ -80,6 +80,17 @@ module magia_isle
   input  logic                                    fetch_enable_i,
   output logic                                    core_sleep_o,
 
+  // Boot of Spatz and of the PULP cluster from outside: a rising edge of the enable starts them
+  input  logic                                    spatz_fetch_en_i,
+  input  logic[31:0]                              spatz_boot_addr_i,
+  input  logic                                    cluster_fetch_en_i,
+  input  logic[31:0]                              cluster_boot_addr_i,
+  output logic                                    spatz_done_o,    // End of a task, 1-cycle pulse
+  output logic                                    cluster_done_o,  // End of a task, 1-cycle pulse
+  output logic                                    cluster_started_o,
+
+  input  logic[((TileCfg.Cluster.NumCores > 0) ? TileCfg.Cluster.NumCores : 1)-1:0] cluster_debug_req_i,
+
   // Event Unit interrupt of the control core, for an external controller (e.g. host CLIC)
   output logic                                    eu_irq_req_o,
   output logic[4:0]                               eu_irq_id_o,
@@ -899,8 +910,8 @@ module magia_isle
   );
 
   // Mailbox, reachable from this tile and from every other one
-  magia_tile_pkg::mailbox_axi_lite_req_t mailbox_req;
-  magia_tile_pkg::mailbox_axi_lite_rsp_t mailbox_rsp;
+  magia_tile_pkg::tile_axi_lite_req_t    mailbox_req;
+  magia_tile_pkg::tile_axi_lite_rsp_t    mailbox_rsp;
 
   axi_to_axi_lite #(
     .AxiAddrWidth    ( magia_pkg::ADDR_W                      ),
@@ -912,8 +923,8 @@ module magia_isle
     .FallThrough     ( 1'b0                                   ),
     .full_req_t      ( magia_pkg::axi_xbar_mst_req_t          ),
     .full_resp_t     ( magia_pkg::axi_xbar_mst_rsp_t          ),
-    .lite_req_t      ( magia_tile_pkg::mailbox_axi_lite_req_t ),
-    .lite_resp_t     ( magia_tile_pkg::mailbox_axi_lite_rsp_t )
+    .lite_req_t      ( magia_tile_pkg::tile_axi_lite_req_t    ),
+    .lite_resp_t     ( magia_tile_pkg::tile_axi_lite_rsp_t    )
   ) i_mailbox_axi2lite (
     .clk_i      ( sys_clk                          ),
     .rst_ni     ( rst_ni                           ),
@@ -926,8 +937,8 @@ module magia_isle
 
   axi_lite_mailbox_unit #(
     .AXI_ADDR_WIDTH  ( magia_pkg::ADDR_W                      ),
-    .axi_lite_req_t  ( magia_tile_pkg::mailbox_axi_lite_req_t ),
-    .axi_lite_resp_t ( magia_tile_pkg::mailbox_axi_lite_rsp_t ),
+    .axi_lite_req_t  ( magia_tile_pkg::tile_axi_lite_req_t    ),
+    .axi_lite_resp_t ( magia_tile_pkg::tile_axi_lite_rsp_t    ),
     .NumMbox         ( 1                                      )
   ) i_mailbox (
     .clk_i          ( sys_clk                                               ),
@@ -1636,14 +1647,18 @@ module magia_isle
     obi_slave_ctrl_spatz #(
       .BaseAddr ( magia_tile_pkg::SPATZ_CTRL_ADDR_START )
     ) i_spatz_csr (
-      .clk_i     ( sys_clk                 ),
-      .rst_ni    ( rst_ni                  ),
-      .obi_req_i ( ctrl_req[CtrlMap.spatz] ),
-      .obi_rsp_o ( ctrl_rsp[CtrlMap.spatz] ),
-      .clk_en_o  ( spatz_clk_en            ),
-      .start_o   ( spatz_start             ),
-      .done_o    ( spatz_done              )
+      .clk_i       ( sys_clk                 ),
+      .rst_ni      ( rst_ni                  ),
+      .obi_req_i   ( ctrl_req[CtrlMap.spatz] ),
+      .obi_rsp_o   ( ctrl_rsp[CtrlMap.spatz] ),
+      .fetch_en_i  ( spatz_fetch_en_i        ),
+      .boot_addr_i ( spatz_boot_addr_i       ),
+      .clk_en_o    ( spatz_clk_en            ),
+      .start_o     ( spatz_start             ),
+      .done_o      ( spatz_done              )
     );
+
+    assign spatz_done_o = spatz_done;
 
     assign eu_events.acc  [magia_tile_pkg::EU_ACC_SPATZ_DONE]    = spatz_done;
     assign eu_events.other[magia_tile_pkg::EU_OTHER_SPATZ_START] = spatz_start;
@@ -1821,6 +1836,8 @@ module magia_isle
 
     assign bootrom_reg_rsp.error = 1'b0;
   end else begin: gen_no_spatz_cc
+    assign spatz_done_o = 1'b0;
+
     assign eu_events.acc  [magia_tile_pkg::EU_ACC_SPATZ_DONE]    = 1'b0;
     assign eu_events.other[magia_tile_pkg::EU_OTHER_SPATZ_START] = 1'b0;
 
@@ -1850,13 +1867,17 @@ module magia_isle
       .rst_ni      ( rst_ni                    ),
       .obi_req_i   ( ctrl_req[CtrlMap.cluster] ),
       .obi_rsp_o   ( ctrl_rsp[CtrlMap.cluster] ),
+      .fetch_en_i  ( cluster_fetch_en_i        ),
+      .boot_addr_i ( cluster_boot_addr_i       ),
       .boot_addr_o ( cluster_boot_addr         ),
       .fetch_en_o  ( cluster_fetch_enable      ),
+      .started_o   ( cluster_started_o         ),
       .done_o      ( cluster_done              ),
       .start_irq_o ( cluster_start             )
     );
 
     assign eu_events.other[magia_tile_pkg::EU_OTHER_CLUSTER_DONE] = cluster_done;
+    assign cluster_done_o                                         = cluster_done;
 
     // Each core reaches L1 through HCI and everything else through the OBI crossbar
     magia_tile_pkg::core_obi_data_req_t [NClusterCores-1:0] cluster_obi_data_req;
@@ -1878,6 +1899,7 @@ module magia_isle
       .test_mode_i            ( test_mode_i                          ),
       .mhartid_i              ( mhartid_i                            ),
       .tcdm_rules_i           ( tcdm_rules                           ),
+      .debug_req_i            ( cluster_debug_req_i                  ),
       .cluster_boot_addr_i    ( cluster_boot_addr                    ),
       .cluster_fetch_enable_i ( cluster_fetch_enable                 ),
       .cluster_start_i        ( cluster_start                        ),
@@ -1964,6 +1986,9 @@ module magia_isle
       .axi_rsp_i            ( cluster_l2_instr_rsp       )
     );
   end else begin: gen_no_pulp_cluster
+    assign cluster_done_o    = 1'b0;
+    assign cluster_started_o = 1'b0;
+
     assign eu_events.other[magia_tile_pkg::EU_OTHER_CLUSTER_DONE] = 1'b0;
 
     assign axi_xbar_slv_req[magia_tile_pkg::AXI_SLV_CLUSTER_INSTR_IDX] = '0;

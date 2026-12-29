@@ -59,6 +59,12 @@ module magia_vip
   input  logic                                                debug_pc_valid[magia_tb_pkg::N_TILES],
   input  logic[31:0]                                          debug_pc[magia_tb_pkg::N_TILES],
 
+  output logic                                                jtag_tck,
+  output logic                                                jtag_tms,
+  output logic                                                jtag_trst_n,
+  output logic                                                jtag_tdi,
+  input  logic                                                jtag_tdo,
+
   output logic                                                fetch_enable,
   input  logic                                                core_sleep[magia_tb_pkg::N_TILES],
 
@@ -175,8 +181,10 @@ module magia_vip
     #1000;
   endtask: init
 
+  // With +TILE0_BOOT the other tiles stay off until the program starts them through their tile control
   task automatic elf_run;
-    fetch_enable = 1'b1;
+    if ($test$plusargs("TILE0_BOOT")) force i_magia.gen_y_tile[0].gen_x_tile[0].i_magia_tile.isle_fetch_enable = 1'b1;
+    else                              fetch_enable = 1'b1;
     #1000;
   endtask: elf_run
 
@@ -227,6 +235,40 @@ module magia_vip
 
 /*******************************************************/
 /**                     L2 MEM End                    **/
+/*******************************************************/
+/**                 Debugger Beginning                **/
+/*******************************************************/
+
+  // Request of a program in L2: {0xDB, 0xDC if it sleeps or 0xDD if it is off, hart of the debug module, tile[15:0]}, then the address of its variables
+  localparam bit [31:0] DEBUG_REQ_ADDR = 32'hCCFE_0000;
+
+  magia_jtag_vip #(
+    .NumTaps   ( magia_tb_pkg::N_TILES ),
+    .TckPeriod ( 2*CLK_PERIOD          )
+  ) i_jtag (
+    .tck_o   ( jtag_tck    ),
+    .tms_o   ( jtag_tms    ),
+    .trst_no ( jtag_trst_n ),
+    .td_o    ( jtag_tdi    ),
+    .td_i    ( jtag_tdo    )
+  );
+
+  initial begin: p_debugger
+    bit [7:0][7:0] request;
+    forever begin
+      #1000;
+      if (i_l2_mem.i_l2_mem.mem.exists(DEBUG_REQ_ADDR + 7) && i_l2_mem.i_l2_mem.mem.exists(DEBUG_REQ_ADDR + 3) &&
+          i_l2_mem.i_l2_mem.mem[DEBUG_REQ_ADDR + 3] inside {8'hDB, 8'hDC, 8'hDD}) begin
+        for (int unsigned i = 0; i < 8; i++) request[i] = i_l2_mem.i_l2_mem.mem[DEBUG_REQ_ADDR + i];
+        i_l2_mem.i_l2_mem.mem[DEBUG_REQ_ADDR + 3] = 8'h00;
+        if (request[3] == 8'hDD) i_jtag.check_off_hart({request[1], request[0]}, request[2]);
+        else i_jtag.debug_hart({request[1], request[0]}, request[2], request[7:4], request[3] == 8'hDC);
+      end
+    end
+  end
+
+/*******************************************************/
+/**                    Debugger End                   **/
 /*******************************************************/
 /**                 Printing Beginning                **/
 /*******************************************************/

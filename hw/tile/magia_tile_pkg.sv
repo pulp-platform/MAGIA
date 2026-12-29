@@ -100,11 +100,16 @@ package magia_tile_pkg;
   // Mesh window of a tile: offsets from its base, TILE_WINDOW_BASE + tile id * L1_TILE_OFFSET
   localparam logic [magia_pkg::ADDR_W-1:0] L1_TILE_OFFSET          = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_SIZE);
   localparam logic [magia_pkg::ADDR_W-1:0] L1_SIZE                 = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_L1_SIZE);  // The stack above it is not part of the window
+  localparam logic [magia_pkg::ADDR_W-1:0] TILE_CTRL_OFFSET        = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_TILE_CTRL_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] TILE_CTRL_SIZE          = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_TILE_CTRL_SIZE);
   localparam logic [magia_pkg::ADDR_W-1:0] MAILBOX_OFFSET          = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_MAILBOX_BASE_ADDR);
   localparam logic [magia_pkg::ADDR_W-1:0] MAILBOX_SIZE            = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_MAILBOX_SIZE);
   localparam logic [magia_pkg::ADDR_W-1:0] COLL_PAGE_OFFSET        = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_COLL_PAGE_BASE_ADDR);
   localparam logic [magia_pkg::ADDR_W-1:0] COLL_PAGE_SIZE          = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_COLL_PAGE_SIZE);
   localparam logic [magia_pkg::ADDR_W-1:0] DEBUG_OFFSET            = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_DEBUG_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] DEBUG_SIZE              = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_DEBUG_SIZE);
+  localparam logic [magia_pkg::ADDR_W-1:0] PRINT_ADDR_OFFSET       = gen_window_offset(magia_addrmap_pkg::MAGIA_TILE_PRINT_ADDR_BASE_ADDR);
+  localparam logic [magia_pkg::ADDR_W-1:0] PRINT_ADDR_SIZE         = magia_pkg::ADDR_W'(magia_addrmap_pkg::MAGIA_TILE_PRINT_ADDR_SIZE);
   localparam logic [magia_pkg::ADDR_W-1:0] COLL_L1_OFFSET          = L1_SIZE - COLL_PAGE_SIZE;  // Narrow collectives land in the top of the shared L1
   localparam logic [magia_pkg::ADDR_W-1:0] TILES_ADDR_END          = TILE_WINDOW_BASE + magia_pkg::N_TILES*L1_TILE_OFFSET;  // End of all tile windows
 
@@ -133,6 +138,18 @@ package magia_tile_pkg;
   // Narrow-collective page of any tile
   function automatic logic is_coll_page_addr(logic [magia_pkg::ADDR_W-1:0] addr);
     return is_mesh_addr(addr) && ((get_window_offset(addr) & ~(COLL_PAGE_SIZE - 1)) == COLL_PAGE_OFFSET);
+  endfunction
+
+  // Debug module of any tile
+  function automatic logic is_debug_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return is_mesh_addr(addr) && ((get_window_offset(addr) - DEBUG_OFFSET) < DEBUG_SIZE);
+  endfunction
+
+  // Global registers of any tile: tile control, debug module and print addresses
+  function automatic logic is_tile_ctrl_addr(logic [magia_pkg::ADDR_W-1:0] addr);
+    return is_debug_addr(addr) ||
+           (is_mesh_addr(addr) && (((get_window_offset(addr) - TILE_CTRL_OFFSET)  < TILE_CTRL_SIZE) ||
+                                   ((get_window_offset(addr) - PRINT_ADDR_OFFSET) < PRINT_ADDR_SIZE)));
   endfunction
 
   // L1 of any tile, the only part of the mesh windows open to the wide NoC
@@ -299,8 +316,8 @@ package magia_tile_pkg;
 
   // Parameters used by the cv32e40px cores
   parameter bit          FPU                 = 1'b1;                                    // Enable FPU (main feature)
-  parameter logic[31:0]  DM_HALT_OFFSET      = DEBUG_OFFSET + 32'h800;                  // Debug module halt address in the mesh window
-  parameter logic[31:0]  DM_EXCEPTION_OFFSET = DEBUG_OFFSET + 32'h808;                  // Debug module exception address in the mesh window
+  parameter logic[31:0]  DM_HALT_OFFSET      = DEBUG_OFFSET + 32'(dm::HaltAddress);     // Debug module halt address in the mesh window
+  parameter logic[31:0]  DM_EXCEPTION_OFFSET = DEBUG_OFFSET + 32'(dm::ExceptionAddress);// Debug module exception address in the mesh window
 
   `ifdef ZFINX_CTRL
     localparam bit ZFINX_CTRL_PARAM    = `ZFINX_CTRL;
@@ -529,6 +546,7 @@ package magia_tile_pkg;
   localparam int unsigned AxiXbarSlvAxiIDWidth = AXI_DATA_ID_W;                         // Number of bits to indentify each Slave Port
   parameter int unsigned AxiXbarMaxWTrans      = 16;                                    // Maximum number of outstanding transactions per write
   parameter int unsigned AxiXbarMaxMstTrans    = AxiXbarMaxWTrans;                      // Maximum number of outstanding transactions per master
+  parameter int unsigned NocMaxTrans           = 32;                                    // Outstanding transactions of a NoC port, MaxTxns of ChimneyDefaultCfg
   parameter int unsigned AxiXbarMaxSlvTrans    = AxiXbarMaxWTrans;                      // Maximum number of outstanding transactions per slave
   parameter bit          AxiXbarFallThrough    = 1'b0;                                  // Enabled -> MUX is purely combinational
 
@@ -726,7 +744,8 @@ package magia_tile_pkg;
  
   `AXI_TYPEDEF_ALL_CT(axi_xbar_slv, axi_xbar_slv_req_t, axi_xbar_slv_rsp_t, logic[magia_pkg::ADDR_W-1:0], logic[AXI_ID_W-1:0], logic[magia_pkg::DATA_W-1:0], logic[magia_pkg::STRB_W-1:0], logic[AXI_U_W-1:0])
 
-  `AXI_LITE_TYPEDEF_ALL_CT(mailbox_axi_lite, mailbox_axi_lite_req_t, mailbox_axi_lite_rsp_t, logic[magia_pkg::ADDR_W-1:0], logic[magia_pkg::DATA_W-1:0], logic[magia_pkg::STRB_W-1:0])
+  // Mailbox and global registers of the tile
+  `AXI_LITE_TYPEDEF_ALL_CT(tile_axi_lite, tile_axi_lite_req_t, tile_axi_lite_rsp_t, logic[magia_pkg::ADDR_W-1:0], logic[magia_pkg::DATA_W-1:0], logic[magia_pkg::STRB_W-1:0])
 
   `HCI_TYPEDEF_REQ_T(idma_hci_req_t, logic[iDMA_AddrWidth-1:0], logic[iDMA_DataWidth-1:0], logic[iDMA_StrbWidth-1:0], logic[iDMA_UserWidth-1:0], logic[IW-1:0], logic[0:0], logic[0:0])
   `HCI_TYPEDEF_RSP_T(idma_hci_rsp_t, logic[iDMA_DataWidth-1:0], logic[iDMA_UserWidth-1:0], logic[IW-1:0], logic[0:0], logic[0:0])

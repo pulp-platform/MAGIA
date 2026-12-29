@@ -31,6 +31,10 @@ module obi_slave_ctrl_spatz
   input  core_obi_data_req_t  obi_req_i,
   output core_obi_data_rsp_t  obi_rsp_o,
 
+  // Boot from the tile control: the rising edge loads the entry point and enables the clock, if it is off
+  input  logic                fetch_en_i,
+  input  logic [31:0]         boot_addr_i,
+
   output logic                clk_en_o,
   output logic                start_o,
   output logic                done_o     // 1-cycle pulse on a DONE write
@@ -47,7 +51,11 @@ module obi_slave_ctrl_spatz
   logic                reg_rd_err;
   logic                reg_wr_err;
 
+  magia_spatz_ctrl_reg_pkg::magia_spatz_ctrl__in_t  hw_in;
   magia_spatz_ctrl_reg_pkg::magia_spatz_ctrl__out_t hw_out;
+
+  logic fetch_en_q;
+  logic boot;
 
   obi2reg #(
     .BaseAddr  ( BaseAddr                                           ),
@@ -84,8 +92,24 @@ module obi_slave_ctrl_spatz
     .s_cpuif_rd_data      ( reg_rdata  ),
     .s_cpuif_wr_ack       (            ),
     .s_cpuif_wr_err       ( reg_wr_err ),
+    .hwif_in              ( hw_in      ),
     .hwif_out             ( hw_out     )
   );
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      fetch_en_q <= 1'b0;
+    end else begin
+      fetch_en_q <= fetch_en_i;
+    end
+  end
+
+  assign boot = fetch_en_i & ~fetch_en_q & ~hw_out.clk_en.en.value;
+
+  assign hw_in.taskbin.addr.we   = boot;
+  assign hw_in.taskbin.addr.next = boot_addr_i;
+  assign hw_in.clk_en.en.we      = boot;
+  assign hw_in.clk_en.en.next    = 1'b1;
 
   assign clk_en_o = hw_out.clk_en.en.value;
   assign start_o  = hw_out.start.start.value;

@@ -29,13 +29,13 @@ addrmap magia_cluster_ctrl {
   default hw = r;
 
   reg {
-    desc = "Any non-zero value enables the fetch of every core, sticky in the cores; a write resets READY";
-    field { swmod; } en[31:0] = 0x0;
+    desc = "Any non-zero value starts every core, once: the fetch enable is sticky in the cores";
+    field { swmod; hw = rw; we; } en[31:0] = 0x0;
   } fetch_en @0x00;
 
   reg {
-    desc = "Boot address of every core";
-    field {} addr[31:0] = 0x8C000080;
+    desc = "Boot address of every core, a boot from the tile control loads CRT0_PC";
+    field { hw = rw; we; } addr[31:0] = 0x8C000080;
   } binary @0x04;
 
   reg {

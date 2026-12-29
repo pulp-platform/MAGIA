@@ -19,7 +19,8 @@
  
  * Last stop before the narrow NoC. A write to the collective page of a tile becomes a collective operation:
  * its user field carries the operation and the mask of the tiles that take part.
- * What is not L2, another tile or such a write is answered with a decode error.
+ * The global registers of the own tile are reached through the router, like those of the others.
+ * What is not L2, another tile or one of these is answered with a decode error.
  */
 
 module collective_gen
@@ -51,8 +52,9 @@ module collective_gen
 
   // The page takes only collective writes; the rest of the own window never leaves the tile
   assign aw_err = aw_page ? (collective_op_i == '0)
-                          : ~is_remote_addr(slv_req_i.aw.addr, tile_base_i);
-  assign ar_err = is_coll_page_addr(slv_req_i.ar.addr) | ~is_remote_addr(slv_req_i.ar.addr, tile_base_i);
+                          : ~(is_remote_addr(slv_req_i.aw.addr, tile_base_i) | is_tile_ctrl_addr(slv_req_i.aw.addr));
+  assign ar_err = is_coll_page_addr(slv_req_i.ar.addr) |
+                  ~(is_remote_addr(slv_req_i.ar.addr, tile_base_i) | is_tile_ctrl_addr(slv_req_i.ar.addr));
 
   // Page writes carry the mask and the operation of the collective, at an unchanged address
   always_comb begin

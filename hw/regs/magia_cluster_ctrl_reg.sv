@@ -234,6 +234,9 @@ module magia_cluster_ctrl_reg (
         if(decoded_reg_strb.fetch_en && decoded_req_is_wr) begin // SW write
             next_c = (field_storage.fetch_en.en.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
             load_next_c = '1;
+        end else if(hwif_in.fetch_en.en.we) begin // HW Write - we
+            next_c = hwif_in.fetch_en.en.next;
+            load_next_c = '1;
         end
         field_combo.fetch_en.en.next = next_c;
         field_combo.fetch_en.en.load_next = load_next_c;
@@ -257,6 +260,9 @@ module magia_cluster_ctrl_reg (
         load_next_c = '0;
         if(decoded_reg_strb.binary && decoded_req_is_wr) begin // SW write
             next_c = (field_storage.binary.addr.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
+            load_next_c = '1;
+        end else if(hwif_in.binary.addr.we) begin // HW Write - we
+            next_c = hwif_in.binary.addr.next;
             load_next_c = '1;
         end
         field_combo.binary.addr.next = next_c;

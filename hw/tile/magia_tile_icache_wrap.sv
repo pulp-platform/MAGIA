@@ -40,7 +40,7 @@
     parameter int AxiAddrWidth = -1,
     /// Fill interface data width. Power of 2; >= 8.
     parameter int AxiDataWidth = -1,
-    // Cacheable fetch region as base/mask; a zero mask caches every fetch
+    // Cacheable fetch region as base/mask; a zero mask caches every fetch but those of the debug module
     parameter logic [FetchAddrWidth-1:0] CachedRegionBase = '0,
     parameter logic [FetchAddrWidth-1:0] CachedRegionMask = '0
  ) (
@@ -77,7 +77,8 @@
     logic [NumFetchPorts-1:0] fetch_cacheable;
     for (genvar i = 0; i < NumFetchPorts; i++) begin : gen_fetch_cacheable
         assign fetch_cacheable[i] =
-            ((fetch_addr[i] & CachedRegionMask) == (CachedRegionBase & CachedRegionMask));
+            ((fetch_addr[i] & CachedRegionMask) == (CachedRegionBase & CachedRegionMask)) &
+            ~magia_tile_pkg::is_debug_addr(magia_pkg::ADDR_W'(fetch_addr[i]));
     end
 
     for (genvar i = 0; i < NumFetchPorts; i++) begin : gen_request_cut

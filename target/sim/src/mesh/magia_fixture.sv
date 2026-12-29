@@ -56,6 +56,12 @@ module magia_fixture;
   logic                                                debug_pc_valid[magia_tb_pkg::N_TILES];
   logic[31:0]                                          debug_pc[magia_tb_pkg::N_TILES];
 
+  logic                                                jtag_tck;
+  logic                                                jtag_tms;
+  logic                                                jtag_trst_n;
+  logic                                                jtag_tdi;
+  logic                                                jtag_tdo;
+
   logic                                                fetch_enable;
   logic                                                core_sleep[magia_tb_pkg::N_TILES];
 
@@ -104,6 +110,12 @@ module magia_fixture;
     .debug_halted_o      ( debug_halted      ),
     .debug_pc_valid_o    ( debug_pc_valid    ),
     .debug_pc_o          ( debug_pc          ),
+
+    .jtag_tck_i          ( jtag_tck          ),
+    .jtag_tms_i          ( jtag_tms          ),
+    .jtag_trst_ni        ( jtag_trst_n       ),
+    .jtag_td_i           ( jtag_tdi          ),
+    .jtag_td_o           ( jtag_tdo          ),
 
     .fetch_enable_i      ( fetch_enable      ),
     .core_sleep_o        ( core_sleep        ),

@@ -12,6 +12,24 @@ package magia_cluster_ctrl_reg_pkg;
     localparam MAGIA_CLUSTER_CTRL_REG_SIZE = 'h20;
 
     typedef struct {
+        logic [31:0] next;
+        logic we;
+    } magia_cluster_ctrl__fetch_en__en__in_t;
+
+    typedef struct {
+        magia_cluster_ctrl__fetch_en__en__in_t en;
+    } magia_cluster_ctrl__fetch_en__in_t;
+
+    typedef struct {
+        logic [31:0] next;
+        logic we;
+    } magia_cluster_ctrl__binary__addr__in_t;
+
+    typedef struct {
+        magia_cluster_ctrl__binary__addr__in_t addr;
+    } magia_cluster_ctrl__binary__in_t;
+
+    typedef struct {
         logic next;
     } magia_cluster_ctrl__ready__ready__in_t;
 
@@ -20,6 +38,8 @@ package magia_cluster_ctrl_reg_pkg;
     } magia_cluster_ctrl__ready__in_t;
 
     typedef struct {
+        magia_cluster_ctrl__fetch_en__in_t fetch_en;
+        magia_cluster_ctrl__binary__in_t binary;
         magia_cluster_ctrl__ready__in_t ready;
     } magia_cluster_ctrl__in_t;
 

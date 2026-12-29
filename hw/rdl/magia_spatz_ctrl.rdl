@@ -29,8 +29,8 @@ addrmap magia_spatz_ctrl {
   default hw = r;
 
   reg {
-    desc = "Clock enable of the Spatz core complex";
-    field {} en[0:0] = 0x0;
+    desc = "Clock enable of the Spatz core complex, a boot from the tile control sets it";
+    field { hw = rw; we; } en[0:0] = 0x0;
   } clk_en @0x00;
 
   reg {
@@ -45,9 +45,8 @@ addrmap magia_spatz_ctrl {
   } start @0x08;
 
   reg {
-    desc = "Task entry point, the boot ROM jumps here";
-    default hw = na;
-    field {} addr[31:0] = 0x0;
+    desc = "Task entry point, the boot ROM jumps here; a boot from the tile control loads CRT0_SC";
+    field { hw = w; we; } addr[31:0] = 0x0;
   } taskbin @0x0C;
 
   reg {

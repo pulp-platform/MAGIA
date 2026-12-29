@@ -22,6 +22,7 @@ module magia_spatz_ctrl_reg (
         output wire s_cpuif_wr_ack,
         output wire s_cpuif_wr_err,
 
+        input magia_spatz_ctrl_reg_pkg::magia_spatz_ctrl__in_t hwif_in,
         output magia_spatz_ctrl_reg_pkg::magia_spatz_ctrl__out_t hwif_out
     );
 
@@ -218,6 +219,9 @@ module magia_spatz_ctrl_reg (
         if(decoded_reg_strb.clk_en && decoded_req_is_wr) begin // SW write
             next_c = (field_storage.clk_en.en.value & ~decoded_wr_biten[0:0]) | (decoded_wr_data[0:0] & decoded_wr_biten[0:0]);
             load_next_c = '1;
+        end else if(hwif_in.clk_en.en.we) begin // HW Write - we
+            next_c = hwif_in.clk_en.en.next;
+            load_next_c = '1;
         end
         field_combo.clk_en.en.next = next_c;
         field_combo.clk_en.en.load_next = load_next_c;
@@ -285,6 +289,9 @@ module magia_spatz_ctrl_reg (
         load_next_c = '0;
         if(decoded_reg_strb.taskbin && decoded_req_is_wr) begin // SW write
             next_c = (field_storage.taskbin.addr.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
+            load_next_c = '1;
+        end else if(hwif_in.taskbin.addr.we) begin // HW Write - we
+            next_c = hwif_in.taskbin.addr.next;
             load_next_c = '1;
         end
         field_combo.taskbin.addr.next = next_c;

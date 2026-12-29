@@ -49,6 +49,8 @@ module magia_tile_hier
   output logic debug_havereset_o, debug_running_o, debug_halted_o,
   output logic debug_pc_valid_o,
   output logic [31:0] debug_pc_o,
+  input  logic jtag_tck_i, jtag_tms_i, jtag_trst_ni, jtag_td_i,
+  output logic jtag_td_o,
   input  logic fetch_enable_i,
   output logic core_sleep_o,
   input  logic wu_wfe_i,
@@ -125,6 +127,12 @@ module magia_tile_hier
     .debug_halted_o         ( debug_halted_o        ),
     .debug_pc_valid_o       ( debug_pc_valid_o      ),
     .debug_pc_o             ( debug_pc_o            ),
+
+    .jtag_tck_i             ( jtag_tck_i            ),
+    .jtag_tms_i             ( jtag_tms_i            ),
+    .jtag_trst_ni           ( jtag_trst_ni          ),
+    .jtag_td_i              ( jtag_td_i             ),
+    .jtag_td_o              ( jtag_td_o             ),
 
     .fetch_enable_i         ( fetch_enable_i        ),
     .core_sleep_o           ( core_sleep_o          ),

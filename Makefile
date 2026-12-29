@@ -99,6 +99,7 @@ data_hex_name ?= build/stim_data.txt
 inst_entry    ?= 0x8C000000
 data_entry    ?= 0x8C010000
 boot_addr     ?= 0x8C000080
+tile0_boot    ?= 0  # 1: the testbench starts only tile 0, the program starts the others
 test          ?= hello_world
 mesh_dv       ?= 1
 fast_sim      ?= 0
@@ -308,6 +309,7 @@ ifeq ($(gui), 0)
 	+INST_ENTRY=$(inst_entry)                                                                    \
 	+DATA_ENTRY=$(data_entry)                                                                    \
 	+BOOT_ADDR=$(boot_addr)                                                                      \
+	$(if $(filter 1,$(tile0_boot)),+TILE0_BOOT)                                                  \
 	$(foreach i, $(shell seq 0 $(shell echo $$(($(num_cores)-1)))),                              \
 		+log_file_$(i)=$(log_path_$(i))                                                            \
 	)                                                                                            \
@@ -322,6 +324,7 @@ else
 	+INST_ENTRY=$(inst_entry)                                                                    \
 	+DATA_ENTRY=$(data_entry)                                                                    \
 	+BOOT_ADDR=$(boot_addr)                                                                      \
+	$(if $(filter 1,$(tile0_boot)),+TILE0_BOOT)                                                  \
 	$(foreach i, $(shell seq 0 $(shell echo $$(($(num_cores)-1)))),                              \
 		+log_file_$(i)=$(log_path_$(i))                                                            \
 	)                                                                                            \
@@ -539,7 +542,12 @@ PEAKRDL       ?= peakrdl
 FLOOGEN       ?= floogen
 RDL_DIR       := hw/rdl
 REGS_DIR      := hw/regs
-RDL_REGBLOCKS := magia_coll_ctrl magia_spatz_ctrl magia_cluster_ctrl
+# CPU interface of the register blocks: OBI units use obi2reg, the tile control is on AXI
+magia_coll_ctrl_cpuif    := passthrough
+magia_spatz_ctrl_cpuif   := passthrough
+magia_cluster_ctrl_cpuif := passthrough
+magia_tile_ctrl_cpuif    := axi4-lite-flat
+RDL_REGBLOCKS := magia_coll_ctrl magia_spatz_ctrl magia_cluster_ctrl magia_tile_ctrl
 NOC_DIR       := hw/mesh/noc
 NOC_MESHES    := 2x2 4x4 8x8 16x16
 
@@ -554,8 +562,8 @@ rdl:
 	mkdir -p $(REGS_DIR)
 	$(PEAKRDL) raw-header $(RDL_DIR)/magia_addrmap.rdl --format svpkg --license_str '$(rdl_shl)' -o $(REGS_DIR)/magia_addrmap_pkg.sv
 	$(PEAKRDL) raw-header $(RDL_DIR)/magia_addrmap.rdl --format c --license_str '$(rdl_apache)' -o $(SW)/utils/magia_addrmap.h
-	for b in $(RDL_REGBLOCKS); do \
-		$(PEAKRDL) regblock $(RDL_DIR)/$$b.rdl -o $(REGS_DIR) --module-name $${b}_reg --cpuif passthrough \
+	for bc in $(foreach b,$(RDL_REGBLOCKS),$(b):$($(b)_cpuif)); do b=$${bc%:*}; \
+		$(PEAKRDL) regblock $(RDL_DIR)/$$b.rdl -o $(REGS_DIR) --module-name $${b}_reg --cpuif $${bc#*:} \
 			--default-reset arst_n --err-if-bad-addr --err-if-bad-rw && \
 		sed -i '1i// $(subst \n,\n// ,$(rdl_shl))\n' $(REGS_DIR)/$${b}_reg.sv $(REGS_DIR)/$${b}_reg_pkg.sv || exit 1; \
 	done

@@ -55,6 +55,13 @@ module magia
   output logic                                  debug_pc_valid_o[N_TILES],
   output logic[31:0]                            debug_pc_o[N_TILES],
 
+  // JTAG of the debug modules: the TAPs are chained from tile 0 (TDI) to the last tile (TDO)
+  input  logic                                  jtag_tck_i,
+  input  logic                                  jtag_tms_i,
+  input  logic                                  jtag_trst_ni,
+  input  logic                                  jtag_td_i,
+  output logic                                  jtag_td_o,
+
   input  logic                                  fetch_enable_i,
   output logic                                  core_sleep_o[N_TILES],
 
@@ -147,6 +154,11 @@ module magia
 /**               MAGIA Tiles Beginning               **/
 /*******************************************************/
 
+  logic[N_TILES:0] jtag_td;
+
+  assign jtag_td[0] = jtag_td_i;
+  assign jtag_td_o  = jtag_td[N_TILES];
+
   for (genvar i = 0; i < N_TILES_Y; i++) begin: gen_y_tile
     for (genvar j = 0; j < N_TILES_X; j++) begin: gen_x_tile
 `ifdef VERILATOR
@@ -223,6 +235,12 @@ module magia
         .debug_halted_o      ( debug_halted_o[i*N_TILES_X+j]    ),
         .debug_pc_valid_o    ( debug_pc_valid_o[i*N_TILES_X+j]  ),
         .debug_pc_o          ( debug_pc_o[i*N_TILES_X+j]        ),
+
+        .jtag_tck_i          ( jtag_tck_i                       ),
+        .jtag_tms_i          ( jtag_tms_i                       ),
+        .jtag_trst_ni        ( jtag_trst_ni                     ),
+        .jtag_td_i           ( jtag_td[i*N_TILES_X+j]           ),
+        .jtag_td_o           ( jtag_td[i*N_TILES_X+j+1]         ),
   
         .fetch_enable_i                                               ,
         .core_sleep_o        ( core_sleep_o[i*N_TILES_X+j]           ),

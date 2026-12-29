@@ -1,0 +1,75 @@
+/*
+ * Copyright (C) 2026 ETH Zurich, University of Bologna and Fondazione Chips-IT
+ *
+ * Licensed under the Solderpad Hardware License, Version 0.51
+ * (the "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *     http://solderpad.org/licenses/SHL-0.51
+ *
+ * Unless required by applicable law or agreed to in writing, software, hardware
+ * and materials distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ * SPDX-License-Identifier: SHL-0.51
+ *
+ * Author: Luca Balboni, Fondazione Chips-IT
+ *
+ * Global registers of a tile: tile control and print addresses, as offsets from the tile control slot
+ */
+
+`ifndef MAGIA_TILE_CTRL_RDL
+`define MAGIA_TILE_CTRL_RDL
+
+addrmap magia_tile_ctrl {
+  name = "Tile control";
+  default regwidth = 32;
+  default sw = rw;
+  default hw = r;
+
+  reg {
+    desc = "Clock gate of the whole isle, the router keeps running";
+    field { desc = "1 stops the isle once its open transactions are over"; } gate[0:0] = 0x0;
+    field { desc = "Reads 1 while the isle is stopped"; sw = r; hw = w; } gated[1:1];
+  } clk_gate @0x0_0000;
+
+  reg {
+    desc = "Boot address of the control core, used when FETCH_EN starts it";
+    field {} addr[31:0] = 0x8C000080;
+  } crt0_cc @0x0_0004;
+
+  reg {
+    desc = "Boot address of Spatz, used when FETCH_EN starts it";
+    field {} addr[31:0] = 0x0;
+  } crt0_sc @0x0_0008;
+
+  reg {
+    desc = "Boot address of the PULP cluster, used when FETCH_EN starts it";
+    field {} addr[31:0] = 0x8C000080;
+  } crt0_pc @0x0_000C;
+
+  reg {
+    desc = "One bit for each core type, 0 to 1 starts it unless it already runs, writing 1 clears its EOC bit";
+    field { swmod; } cc[0:0] = 0x0;
+    field { swmod; } sc[1:1] = 0x0;
+    field { swmod; } pc[2:2] = 0x0;
+  } fetch_en @0x0_0010;
+
+  reg {
+    desc = "End of computation, one bit for each core type: software sets it with a 1, the end of a task sets SC, PC";
+    default hw = na;
+    default onwrite = woset;
+    field { hwclr; } cc[0:0] = 0x0;
+    field { hwclr; hwset; precedence = hw; } sc[1:1] = 0x0;
+    field { hwclr; hwset; precedence = hw; } pc[2:2] = 0x0;
+  } eoc @0x0_0014;
+
+  reg {
+    desc = "Address where a core prints: 0 is the control core, 1 is Spatz, 2 + n is the cluster core n";
+    default hw = na;
+    field {} addr[31:0] = 0xFFFF0004;
+  } print_addr[10] @0x2_1000;
+};
+
+`endif

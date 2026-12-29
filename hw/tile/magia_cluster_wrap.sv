@@ -45,6 +45,7 @@ module magia_cluster_wrap
 
   // TCDM ranges, idx 0: they take the dedicated HCI port, everything else the OBI crossbar
   input  magia_tile_pkg::obi_xbar_rule_t [magia_tile_pkg::NUM_TCDM_RULES-1:0] tcdm_rules_i,
+  input  logic [NClusterCores-1:0]                                           debug_req_i,
 
   // Control outputs from the cluster CSR (in magia_tile).
   input  logic [31:0]              cluster_boot_addr_i    [NClusterCores-1:0],
@@ -94,6 +95,9 @@ module magia_cluster_wrap
 
   // Per-core 32-bit interrupt vector
   logic [NClusterCores-1:0][31:0]                                  cluster_irq_vec;
+
+  // Debug requests, forwarded by the Event Unit
+  logic [NClusterCores-1:0]                                        cluster_core_debug_req;
 
   // Event Unit per-core clock enables
   logic [NClusterCores-1:0]                                        cluster_eu_clock_en;
@@ -167,7 +171,7 @@ module magia_cluster_wrap
       .irq_ack_o              (                                     ),
       .irq_id_o               (                                     ),
   
-      .debug_req_i            ( 1'b0                   ),
+      .debug_req_i            ( cluster_core_debug_req[i] ),
       // Debug status outputs unused: no tile-level output exposes per-cluster-core debug status.
       .debug_havereset_o      (                        ),
       .debug_running_o        (                        ),
@@ -301,9 +305,9 @@ module magia_cluster_wrap
     .core_busy_i            ( ~cluster_core_sleep      ),
     .core_clock_en_o        ( cluster_eu_clock_en      ),
 
-    // Cluster cores have no debug interface in MAGIA (debug_req_i tied to 0 above)
-    .dbg_req_i              ( '0                       ),
-    .core_dbg_req_o         (                          ),
+    // A debug request wakes a core that waits on the Event Unit
+    .dbg_req_i              ( debug_req_i              ),
+    .core_dbg_req_o         ( cluster_core_debug_req   ),
 
     .eu_direct_req_i        ( cluster_eu_direct_req    ),
     .eu_direct_addr_i       ( cluster_eu_direct_addr   ),

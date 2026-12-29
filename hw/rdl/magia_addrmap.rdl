@@ -81,14 +81,14 @@ addrmap magia_window {
   // Blocked for every tile, its owner included: the stack is reached through the local alias
   external magia_region #(.Size(0x1_0000)) stack             @0x0F_0000;
 
-  // Tile control: global in the map, no hardware behind it yet
+  // Tile control: registers in magia_tile_ctrl.rdl
   magia_tile_ctrl                          tile_ctrl         @0x10_0000;
 
   // Communication
   external magia_region #(.Size(0x100))    mailbox           @0x11_0000;
   external magia_region #(.Size(0x1000))   coll_page         @0x11_1000;
 
-  // Debug module and print addresses: global in the map, no hardware behind them yet
+  // RISC-V debug module, and print addresses: registers in magia_tile_ctrl.rdl
   external magia_region #(.Size(0x1000))   debug             @0x12_0000;
   magia_print_addr                         print_addr        @0x12_1000;
 

@@ -43,6 +43,7 @@ dependencies:
   fractal_sync      : { git: "https://github.com/VictorIsachi/fractal_sync"           , rev: df8e21b7e2b0e2d3198bf44a60b4ca67c334bcc2 } # branch: main
   floo_noc          : { git: "https://github.com/FondazioneChipsIT/FlooNoC.git"       , rev: f3db5e76a5461f590e743e2583f1607ecbabc24e } # branch: cc/row-major
   mailbox_unit      : { git: "https://github.com/pulp-platform/mailbox_unit.git"      , version: 1.1.0                                }
+  riscv-dbg         : { git: "https://github.com/pulp-platform/riscv-dbg.git"         , version: 0.7.0                                }
   event_unit_flex   : { git: "https://github.com/pulp-platform/event_unit_flex.git"   , rev: d0d2b0e664dbd8dab6960f1e0cd77adb884fa0eb } # branch: lb/eu-two-outstanding
 
 export_include_dirs:
@@ -59,6 +60,8 @@ sources:
       - hw/regs/magia_spatz_ctrl_reg.sv
       - hw/regs/magia_cluster_ctrl_reg_pkg.sv
       - hw/regs/magia_cluster_ctrl_reg.sv
+      - hw/regs/magia_tile_ctrl_reg_pkg.sv
+      - hw/regs/magia_tile_ctrl_reg.sv
       # MAGIA Packages
       - hw/mesh/magia_pkg.sv
       - hw/tile/magia_tile_pkg.sv
@@ -106,6 +109,10 @@ sources:
       - hw/tile/ctrl_demux.sv
       - hw/tile/magia_cluster_wrap.sv
       - hw/tile/magia_isle.sv
+      - hw/tile/isle_slv_isolate.sv
+      - hw/tile/magia_isle_isolate.sv
+      - hw/tile/magia_tile_ctrl.sv
+      - hw/tile/magia_debug.sv
 
   # MAGIA standalone tile
   - target: all(magia_dv, standalone_tile)
@@ -118,6 +125,7 @@ sources:
       - target/sim/src/tile/magia_tile_tb_pkg.sv
       - target/sim/src/mesh/magia_tb_pkg.sv
       - target/sim/src/mesh/magia_l2_mem_wrapper.sv
+      - target/sim/src/mesh/magia_jtag_vip.sv
       - target/sim/src/tile/magia_tile_vip.sv
       - target/sim/src/tile/magia_tile_fixture.sv
       - target/sim/src/tile/magia_tile_tb.sv
@@ -145,6 +153,7 @@ sources:
       - target/sim/src/tile/magia_tile_tb_pkg.sv
       - target/sim/src/mesh/magia_tb_pkg.sv
       - target/sim/src/mesh/magia_l2_mem_wrapper.sv
+      - target/sim/src/mesh/magia_jtag_vip.sv
       - target/verilator/src/magia_vip.sv
       - target/verilator/src/magia_fixture.sv
       - target/sim/src/mesh/magia_tb.sv
@@ -157,6 +166,7 @@ sources:
       - target/sim/src/tile/magia_tile_tb_pkg.sv
       - target/sim/src/mesh/magia_tb_pkg.sv
       - target/sim/src/mesh/magia_l2_mem_wrapper.sv
+      - target/sim/src/mesh/magia_jtag_vip.sv
       - target/sim/src/mesh/magia_vip.sv
       - target/sim/src/mesh/magia_fixture.sv
       - target/sim/src/mesh/magia_tb.sv

@@ -30,9 +30,14 @@ module obi_slave_ctrl_cluster
   input  core_obi_data_req_t  obi_req_i,
   output core_obi_data_rsp_t  obi_rsp_o,
 
+  // Boot from the tile control: the rising edge loads the boot address and enables the fetch, if it never was
+  input  logic                fetch_en_i,
+  input  logic [31:0]         boot_addr_i,
+
   // Control outputs to the cluster cores
   output logic [31:0]         boot_addr_o [NumCores-1:0],
   output logic [NumCores-1:0] fetch_en_o,   // Broadcast
+  output logic                started_o,    // The cores were started, sticky like their fetch enable
   output logic                done_o,       // 1-cycle pulse on a DONE write
   output logic                start_irq_o   // 1-cycle pulse on a nonzero START write, to the Event Unit of core 0
 );
@@ -56,6 +61,9 @@ module obi_slave_ctrl_cluster
 
   logic [CntW-1:0] ready_cnt_d, ready_cnt_q;
   logic            start_we_q;
+  logic            fetch_en_q;
+  logic            started_q;
+  logic            boot;
 
   obi2reg #(
     .BaseAddr  ( BaseAddr                                               ),
@@ -98,7 +106,7 @@ module obi_slave_ctrl_cluster
 
   always_comb begin
     ready_cnt_d = ready_cnt_q;
-    if (hw_out.fetch_en.en.swmod) begin
+    if ((hw_out.fetch_en.en.swmod || boot) && !started_o) begin
       ready_cnt_d = '0;
     end else if (hw_out.ready.ready.swmod && (ready_cnt_q < CntW'(NumCores))) begin
       ready_cnt_d = ready_cnt_q + CntW'(1);
@@ -109,13 +117,25 @@ module obi_slave_ctrl_cluster
     if (!rst_ni) begin
       ready_cnt_q <= '0;
       start_we_q  <= 1'b0;
+      fetch_en_q  <= 1'b0;
+      started_q   <= 1'b0;
     end else begin
       ready_cnt_q <= ready_cnt_d;
       start_we_q  <= hw_out.start.start.swmod;
+      fetch_en_q  <= fetch_en_i;
+      started_q   <= started_o;
     end
   end
 
   assign hw_in.ready.ready.next = (ready_cnt_d == CntW'(NumCores));
+
+  assign started_o = started_q | (|hw_out.fetch_en.en.value);
+  assign boot      = fetch_en_i & ~fetch_en_q & ~started_o;
+
+  assign hw_in.binary.addr.we   = boot;
+  assign hw_in.binary.addr.next = boot_addr_i;
+  assign hw_in.fetch_en.en.we   = boot;
+  assign hw_in.fetch_en.en.next = 32'h1;
 
   assign fetch_en_o  = {NumCores{|hw_out.fetch_en.en.value}};
   assign done_o      = hw_out.done.done.value;

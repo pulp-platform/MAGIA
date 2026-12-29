@@ -103,6 +103,13 @@ module magia_tile
   output logic                                    debug_pc_valid_o,
   output logic[31:0]                              debug_pc_o,
 
+  // JTAG of the debug module
+  input  logic                                    jtag_tck_i,
+  input  logic                                    jtag_tms_i,
+  input  logic                                    jtag_trst_ni,
+  input  logic                                    jtag_td_i,
+  output logic                                    jtag_td_o,
+
   input  logic                                    fetch_enable_i,
   output logic                                    core_sleep_o,
   input  logic                                    wu_wfe_i
@@ -122,13 +129,13 @@ module magia_tile
   fractal_sync_if #(.AGGR_WIDTH(magia_tile_pkg::FSYNC_AGGR_W),     .LVL_WIDTH(magia_tile_pkg::FSYNC_LVL_W),     .ID_WIDTH(magia_tile_pkg::FSYNC_ID_W))     vt_fsync_if();
   fractal_sync_if #(.AGGR_WIDTH(magia_tile_pkg::FSYNC_NBR_AGGR_W), .LVL_WIDTH(magia_tile_pkg::FSYNC_NBR_LVL_W), .ID_WIDTH(magia_tile_pkg::FSYNC_NBR_ID_W)) vn_fsync_if();
 
-  `FSYNC_ASSIGN_I2S_REQ(ht_fsync_if,    ht_fsync_req_o)
+  `FSYNC_ASSIGN_I2S_REQ_SIG(ht_fsync_if, ht_fsync_req_o.sig)
   `FSYNC_ASSIGN_S2I_RSP(ht_fsync_rsp_i, ht_fsync_if)
-  `FSYNC_ASSIGN_I2S_REQ(hn_fsync_if,    hn_fsync_req_o)
+  `FSYNC_ASSIGN_I2S_REQ_SIG(hn_fsync_if, hn_fsync_req_o.sig)
   `FSYNC_ASSIGN_S2I_RSP(hn_fsync_rsp_i, hn_fsync_if)
-  `FSYNC_ASSIGN_I2S_REQ(vt_fsync_if,    vt_fsync_req_o)
+  `FSYNC_ASSIGN_I2S_REQ_SIG(vt_fsync_if, vt_fsync_req_o.sig)
   `FSYNC_ASSIGN_S2I_RSP(vt_fsync_rsp_i, vt_fsync_if)
-  `FSYNC_ASSIGN_I2S_REQ(vn_fsync_if,    vn_fsync_req_o)
+  `FSYNC_ASSIGN_I2S_REQ_SIG(vn_fsync_if, vn_fsync_req_o.sig)
   `FSYNC_ASSIGN_S2I_RSP(vn_fsync_rsp_i, vn_fsync_if)
 `endif
 
@@ -147,7 +154,7 @@ module magia_tile
   magia_tile_pkg::idma_axi_req_t     isle_wide_slv_req;
   magia_tile_pkg::idma_axi_rsp_t     isle_wide_slv_rsp;
 
-  // Entry points in the debug slot of the own mesh window, still without a debug module
+  // Entry points of the debug module, in the own mesh window
   logic[31:0] tile_base;
   logic[31:0] isle_dm_halt_addr;
   logic[31:0] isle_dm_exception_addr;
@@ -156,13 +163,41 @@ module magia_tile
   assign isle_dm_halt_addr      = tile_base + magia_tile_pkg::DM_HALT_OFFSET;
   assign isle_dm_exception_addr = tile_base + magia_tile_pkg::DM_EXCEPTION_OFFSET;
 
+  // Boot and clock from the global registers of the tile, next to the pins of the testbench or of the host
+  logic       isle_clk_en;
+  logic[31:0] isle_boot_addr;
+  logic       isle_fetch_enable;
+  logic[31:0] ctrl_boot_addr;
+  logic[31:0] spatz_boot_addr;
+  logic[31:0] cluster_boot_addr;
+  logic       ctrl_fetch_en;
+  logic       spatz_fetch_en;
+  logic       cluster_fetch_en;
+  logic       spatz_done;
+  logic       cluster_done;
+  logic       cluster_started;
+
+  // Cluster cores of this tile, 0 without a cluster
+  localparam int unsigned NClusterCores = TileCfg.EnCluster ? TileCfg.Cluster.NumCores : 0;
+
+  logic                                                                         isle_debug_req;
+  logic                                                                         dm_ctrl_debug_req;
+  logic[((NClusterCores > 0) ? NClusterCores : 1)-1:0]                          dm_cluster_debug_req;
+  logic[((TileCfg.Cluster.NumCores > 0) ? TileCfg.Cluster.NumCores : 1)-1:0]    cluster_debug_req;
+
+  assign isle_debug_req    = debug_req_i | dm_ctrl_debug_req;
+  assign cluster_debug_req = $bits(cluster_debug_req)'(dm_cluster_debug_req);
+
+  assign isle_boot_addr    = ctrl_fetch_en ? ctrl_boot_addr : boot_addr_i;
+  assign isle_fetch_enable = fetch_enable_i | ctrl_fetch_en;
+
   magia_isle #(
     .TileCfg ( TileCfg )
   ) i_magia_isle (
     .clk_i                                    ,
     .rst_ni                                   ,
     .test_mode_i                              ,
-    .tile_enable_i                            ,
+    .tile_enable_i        ( tile_enable_i & isle_clk_en ),
 
     .axi_narrow_mst_req_o ( isle_narrow_mst_req ),
     .axi_narrow_mst_rsp_i ( isle_narrow_mst_rsp ),
@@ -181,21 +216,29 @@ module magia_tile
 `endif
 
     .mhartid_i                                ,
-    .boot_addr_i                              ,
+    .boot_addr_i          ( isle_boot_addr      ),
     .mcycle_o                                 ,
     // No external interrupt controller in the mesh
     .eu_irq_req_o         (                     ),
     .eu_irq_id_o          (                     ),
     .eu_irq_ack_i         ( 1'b0                ),
     .eu_irq_ack_id_i      ( '0                  ),
-    .debug_req_i                              ,
+    .debug_req_i          ( isle_debug_req      ),
     .debug_havereset_o                        ,
     .debug_running_o                          ,
     .debug_halted_o                           ,
     .debug_pc_valid_o                         ,
     .debug_pc_o                               ,
-    .fetch_enable_i                           ,
+    .fetch_enable_i       ( isle_fetch_enable   ),
     .core_sleep_o                             ,
+    .spatz_fetch_en_i     ( spatz_fetch_en      ),
+    .spatz_boot_addr_i    ( spatz_boot_addr     ),
+    .cluster_fetch_en_i   ( cluster_fetch_en    ),
+    .cluster_boot_addr_i  ( cluster_boot_addr   ),
+    .cluster_debug_req_i  ( cluster_debug_req   ),
+    .spatz_done_o         ( spatz_done          ),
+    .cluster_done_o       ( cluster_done        ),
+    .cluster_started_o    ( cluster_started     ),
     .dm_halt_addr_i       ( isle_dm_halt_addr      ),
     .dm_exception_addr_i  ( isle_dm_exception_addr )
 `ifdef VERILATOR
@@ -209,7 +252,7 @@ module magia_tile
 /**             NoC Clock Gating Beginning            **/
 /*******************************************************/
 
-  // Same enable as the isle system clock
+  // The clock gate of the tile control stops only the isle
   logic noc_clk_en;
   logic noc_clk;
 
@@ -228,8 +271,120 @@ module magia_tile
     .clk_o     ( noc_clk     )
   );
 
+`ifdef MAGIA_FSYNC
+  // A request of the isle stays high when the isle stops in that cycle: only its rising edge counts
+  logic[3:0] fsync_req_d;
+  logic[3:0] fsync_req_q;
+
+  assign fsync_req_d = {vn_fsync_if.sync, vt_fsync_if.sync, hn_fsync_if.sync, ht_fsync_if.sync};
+
+  always_ff @(posedge noc_clk or negedge rst_ni) begin: fsync_req_ff
+    if (!rst_ni) begin
+      fsync_req_q <= '0;
+    end else begin
+      fsync_req_q <= fsync_req_d;
+    end
+  end
+
+  assign {vn_fsync_req_o.sync, vt_fsync_req_o.sync, hn_fsync_req_o.sync, ht_fsync_req_o.sync} =
+    fsync_req_d & ~fsync_req_q;
+`endif
+
 /*******************************************************/
 /**                NoC Clock Gating End               **/
+/*******************************************************/
+/**               Tile Control Beginning              **/
+/*******************************************************/
+
+  magia_pkg::axi_xbar_mst_req_t      noc_narrow_mst_req;
+  magia_pkg::axi_xbar_mst_rsp_t      noc_narrow_mst_rsp;
+  magia_tile_pkg::axi_xbar_slv_req_t noc_narrow_slv_req;
+  magia_tile_pkg::axi_xbar_slv_rsp_t noc_narrow_slv_rsp;
+  magia_tile_pkg::axi_xbar_slv_req_t demux_narrow_slv_req;
+  magia_tile_pkg::axi_xbar_slv_rsp_t demux_narrow_slv_rsp;
+  magia_tile_pkg::idma_axi_req_t     noc_wide_mst_req;
+  magia_tile_pkg::idma_axi_rsp_t     noc_wide_mst_rsp;
+  magia_tile_pkg::idma_axi_req_t     noc_wide_slv_req;
+  magia_tile_pkg::idma_axi_rsp_t     noc_wide_slv_rsp;
+
+  magia_tile_pkg::tile_axi_lite_req_t debug_req;
+  magia_tile_pkg::tile_axi_lite_rsp_t debug_rsp;
+
+  logic isle_gate;
+  logic isle_isolated;
+  logic isle_gated;
+
+  assign isle_gated  = isle_gate & isle_isolated;
+  assign isle_clk_en = ~isle_gated;
+
+  magia_tile_ctrl i_tile_ctrl (
+    .clk_i               ( noc_clk              ),
+    .rst_ni              ( rst_ni               ),
+    .test_mode_i         ( test_mode_i          ),
+    .slv_req_i           ( noc_narrow_slv_req   ),
+    .slv_rsp_o           ( noc_narrow_slv_rsp   ),
+    .mst_req_o           ( demux_narrow_slv_req ),
+    .mst_rsp_i           ( demux_narrow_slv_rsp ),
+    .dbg_req_o           ( debug_req            ),
+    .dbg_rsp_i           ( debug_rsp            ),
+    .clk_gate_o          ( isle_gate            ),
+    .gated_i             ( isle_gated           ),
+    .ctrl_boot_addr_o    ( ctrl_boot_addr       ),
+    .spatz_boot_addr_o   ( spatz_boot_addr      ),
+    .cluster_boot_addr_o ( cluster_boot_addr    ),
+    .ctrl_fetch_en_o     ( ctrl_fetch_en        ),
+    .spatz_fetch_en_o    ( spatz_fetch_en       ),
+    .cluster_fetch_en_o  ( cluster_fetch_en     ),
+    .spatz_done_i        ( spatz_done           ),
+    .cluster_done_i      ( cluster_done         )
+  );
+
+  magia_debug #(
+    .NClusterCores ( NClusterCores )
+  ) i_debug (
+    .clk_i               ( noc_clk              ),
+    .rst_ni              ( rst_ni               ),
+    .test_mode_i         ( test_mode_i          ),
+    .mhartid_i           ( mhartid_i            ),
+    .unavailable_i       ( isle_gated           ),
+    .ctrl_started_i      ( isle_fetch_enable    ),
+    .cluster_started_i   ( cluster_started      ),
+    .slv_req_i           ( debug_req            ),
+    .slv_rsp_o           ( debug_rsp            ),
+    .ctrl_debug_req_o    ( dm_ctrl_debug_req    ),
+    .cluster_debug_req_o ( dm_cluster_debug_req ),
+    .jtag_tck_i          ( jtag_tck_i           ),
+    .jtag_tms_i          ( jtag_tms_i           ),
+    .jtag_trst_ni        ( jtag_trst_ni         ),
+    .jtag_td_i           ( jtag_td_i            ),
+    .jtag_td_o           ( jtag_td_o            )
+  );
+
+  magia_isle_isolate i_isle_isolate (
+    .clk_i                 ( noc_clk              ),
+    .rst_ni                ( rst_ni               ),
+    .isolate_i             ( isle_gate            ),
+    .isolated_o            ( isle_isolated        ),
+    .isle_narrow_mst_req_i ( isle_narrow_mst_req  ),
+    .isle_narrow_mst_rsp_o ( isle_narrow_mst_rsp  ),
+    .noc_narrow_mst_req_o  ( noc_narrow_mst_req   ),
+    .noc_narrow_mst_rsp_i  ( noc_narrow_mst_rsp   ),
+    .noc_narrow_slv_req_i  ( demux_narrow_slv_req ),
+    .noc_narrow_slv_rsp_o  ( demux_narrow_slv_rsp ),
+    .isle_narrow_slv_req_o ( isle_narrow_slv_req  ),
+    .isle_narrow_slv_rsp_i ( isle_narrow_slv_rsp  ),
+    .isle_wide_mst_req_i   ( isle_wide_mst_req    ),
+    .isle_wide_mst_rsp_o   ( isle_wide_mst_rsp    ),
+    .noc_wide_mst_req_o    ( noc_wide_mst_req     ),
+    .noc_wide_mst_rsp_i    ( noc_wide_mst_rsp     ),
+    .noc_wide_slv_req_i    ( noc_wide_slv_req     ),
+    .noc_wide_slv_rsp_o    ( noc_wide_slv_rsp     ),
+    .isle_wide_slv_req_o   ( isle_wide_slv_req    ),
+    .isle_wide_slv_rsp_i   ( isle_wide_slv_rsp    )
+  );
+
+/*******************************************************/
+/**                  Tile Control End                 **/
 /*******************************************************/
 /**             Network Interface Beginning           **/
 /*******************************************************/
@@ -282,14 +437,14 @@ module magia_tile
     .rst_ni               ( rst_ni                  ),
     .test_enable_i        ( test_mode_i             ),
     .sram_cfg_i           ( '0                      ),
-    .axi_narrow_in_req_i  ( isle_narrow_mst_req     ),
-    .axi_narrow_in_rsp_o  ( isle_narrow_mst_rsp     ),
-    .axi_narrow_out_req_o ( isle_narrow_slv_req     ),
-    .axi_narrow_out_rsp_i ( isle_narrow_slv_rsp     ),
-    .axi_wide_in_req_i    ( isle_wide_mst_req       ),
-    .axi_wide_in_rsp_o    ( isle_wide_mst_rsp       ),
-    .axi_wide_out_req_o   ( isle_wide_slv_req       ),
-    .axi_wide_out_rsp_i   ( isle_wide_slv_rsp       ),
+    .axi_narrow_in_req_i  ( noc_narrow_mst_req      ),
+    .axi_narrow_in_rsp_o  ( noc_narrow_mst_rsp      ),
+    .axi_narrow_out_req_o ( noc_narrow_slv_req      ),
+    .axi_narrow_out_rsp_i ( noc_narrow_slv_rsp      ),
+    .axi_wide_in_req_i    ( noc_wide_mst_req        ),
+    .axi_wide_in_rsp_o    ( noc_wide_mst_rsp        ),
+    .axi_wide_out_req_o   ( noc_wide_slv_req        ),
+    .axi_wide_out_rsp_i   ( noc_wide_slv_rsp        ),
     .id_i                 ( floo_id                 ),
     .route_table_i        ( '0                      ),
     .floo_req_o           ( floo_router_req_in[4]   ),
