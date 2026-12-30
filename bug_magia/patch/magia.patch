@@ -1,0 +1,315 @@
+diff --git a/hw/tile/converters/reqrsp2obi.sv b/hw/tile/converters/reqrsp2obi.sv
+index 4ea0c7a..20cc881 100644
+--- a/hw/tile/converters/reqrsp2obi.sv
++++ b/hw/tile/converters/reqrsp2obi.sv
+@@ -22,7 +22,8 @@
+ module reqrsp2obi
+   import reqrsp_pkg::*;
+ #(
+-  parameter obi_pkg::obi_cfg_t ObiCfg = obi_pkg::ObiDefaultConfig
++  parameter obi_pkg::obi_cfg_t ObiCfg    = obi_pkg::ObiDefaultConfig,
++  parameter int unsigned       RespDepth = magia_tile_pkg::SPATZ_NUM_INT_OUTSTANDING_MEM
+ ) (
+   input  logic                               clk_i,
+   input  logic                               rst_ni,
+@@ -80,10 +81,40 @@ module reqrsp2obi
+   assign obi_req_o.a.a_optional.achk    = '0;
+ 
+   // OBI → reqrsp Response
++  // OBI has no rready: the response waits here while p_ready is low
++  // The reqrsp_demux of spatz_cc never has more than RespDepth requests open, so the buffer cannot overflow
++  magia_tile_pkg::spatz_reqrsp_rsp_chan_t obi_p, buf_p;
++  logic                                   buf_full, buf_empty;
++
++  assign obi_p.data  = obi_rsp_i.r.rdata;
++  assign obi_p.error = obi_rsp_i.r.err;
++
++  fifo_v3 #(
++    .FALL_THROUGH ( 1'b1                                    ),
++    .DEPTH        ( RespDepth                               ),
++    .dtype        ( magia_tile_pkg::spatz_reqrsp_rsp_chan_t )
++  ) i_rsp_buffer (
++    .clk_i      ( clk_i                                      ),
++    .rst_ni     ( rst_ni                                     ),
++    .flush_i    ( 1'b0                                       ),
++    .testmode_i ( 1'b0                                       ),
++    .full_o     ( buf_full                                   ),
++    .empty_o    ( buf_empty                                  ),
++    .usage_o    (                                            ),
++    .data_i     ( obi_p                                      ),
++    .push_i     ( obi_rsp_i.rvalid                           ),
++    .data_o     ( buf_p                                      ),
++    .pop_i      ( reqrsp_rsp_o.p_valid & reqrsp_req_i.p_ready )
++  );
++
+   assign reqrsp_rsp_o.q_ready = obi_rsp_i.gnt;
+-  assign reqrsp_rsp_o.p_valid = obi_rsp_i.rvalid;
+-  assign reqrsp_rsp_o.p.data  = obi_rsp_i.r.rdata;
+-  assign reqrsp_rsp_o.p.error = obi_rsp_i.r.err;
++  assign reqrsp_rsp_o.p_valid = ~buf_empty;
++  assign reqrsp_rsp_o.p       = buf_p;
++
++`ifndef SYNTHESIS
++  assert property (@(posedge clk_i) disable iff (!rst_ni) obi_rsp_i.rvalid |-> !buf_full)
++    else $fatal(1, "reqrsp2obi: response lost, more than %0d requests open", RespDepth);
++`endif
+ 
+ endmodule
+ 
+diff --git a/hw/tile/converters/reqrsp64_to_obi32.sv b/hw/tile/converters/reqrsp64_to_obi32.sv
+index bf2393e..7a98aef 100644
+--- a/hw/tile/converters/reqrsp64_to_obi32.sv
++++ b/hw/tile/converters/reqrsp64_to_obi32.sv
+@@ -26,7 +26,8 @@ module reqrsp64_to_obi32
+   // 64-bit Snitch types from the RVD branch: the package ones are 32-bit when RVD is off
+   parameter type reqrsp_req_t,
+   parameter type reqrsp_rsp_t,
+-  parameter obi_pkg::obi_cfg_t ObiCfg = obi_pkg::ObiDefaultConfig
++  parameter obi_pkg::obi_cfg_t ObiCfg    = obi_pkg::ObiDefaultConfig,
++  parameter int unsigned       RespDepth = magia_tile_pkg::SPATZ_NUM_INT_OUTSTANDING_MEM
+ )(
+   input  logic                                clk_i,
+   input  logic                                rst_ni,
+@@ -98,33 +99,67 @@ module reqrsp64_to_obi32
+   /*            OBI32 → REQRSP64 Response Conversion                 */
+   /*******************************************************************/
+   
+-  // Response handshaking
+-  assign reqrsp_rsp_o.q_ready = obi_rsp_i.gnt;
+-  assign reqrsp_rsp_o.p_valid = obi_rsp_i.rvalid;
+-  
+-  // Track which word half was requested (for correct response data placement)
+-  logic [7:0] req_strb_q;
+-  logic       req_fire;
++  // OBI has no rready: the response waits here while p_ready is low
++  // The reqrsp_demux of spatz_cc never has more than RespDepth requests open, so the buffers cannot overflow
++  typedef struct packed {
++    logic [31:0] data;
++    logic        error;
++  } obi_p_t;
+ 
+-  assign req_fire = reqrsp_req_i.q_valid & obi_rsp_i.gnt;
++  obi_p_t obi_p, buf_p;
++  logic   buf_full, buf_empty;
++  logic   rsp_pop;
+ 
+-  always_ff @(posedge clk_i or negedge rst_ni) begin
+-    if (!rst_ni) begin
+-      req_strb_q <= 8'h0;
+-    end else if (req_fire) begin
+-      req_strb_q <= reqrsp_req_i.q.strb;
+-    end
+-  end
+-  
+-  // Data placement based on which half was requested:
++  assign obi_p   = '{data: obi_rsp_i.r.rdata, error: obi_rsp_i.r.err};
++  assign rsp_pop = reqrsp_rsp_o.p_valid & reqrsp_req_i.p_ready;
++
++  fifo_v3 #(
++    .FALL_THROUGH ( 1'b1      ),
++    .DEPTH        ( RespDepth ),
++    .dtype        ( obi_p_t   )
++  ) i_rsp_buffer (
++    .clk_i      ( clk_i            ),
++    .rst_ni     ( rst_ni           ),
++    .flush_i    ( 1'b0             ),
++    .testmode_i ( 1'b0             ),
++    .full_o     ( buf_full         ),
++    .empty_o    ( buf_empty        ),
++    .usage_o    (                  ),
++    .data_i     ( obi_p            ),
++    .push_i     ( obi_rsp_i.rvalid ),
++    .data_o     ( buf_p            ),
++    .pop_i      ( rsp_pop          )
++  );
++
++  // Word half of each open request, to place its response
+   logic upper_word_access;
+-  assign upper_word_access = |req_strb_q[7:4];
+-  
+-  assign reqrsp_rsp_o.p.data = upper_word_access ? 
+-                                {obi_rsp_i.r.rdata, 32'h0000_0000} :  // Upper word → [63:32]
+-                                {32'h0000_0000, obi_rsp_i.r.rdata};   // Lower word → [31:0]
+-  
+-  // Error propagation
+-  assign reqrsp_rsp_o.p.error = obi_rsp_i.r.err;
++
++  fifo_v3 #(
++    .FALL_THROUGH ( 1'b0      ),
++    .DEPTH        ( RespDepth ),
++    .dtype        ( logic     )
++  ) i_half_fifo (
++    .clk_i      ( clk_i                                ),
++    .rst_ni     ( rst_ni                               ),
++    .flush_i    ( 1'b0                                 ),
++    .testmode_i ( 1'b0                                 ),
++    .full_o     (                                      ),
++    .empty_o    (                                      ),
++    .usage_o    (                                      ),
++    .data_i     ( upper_word_req                       ),
++    .push_i     ( reqrsp_req_i.q_valid & obi_rsp_i.gnt ),
++    .data_o     ( upper_word_access                    ),
++    .pop_i      ( rsp_pop                              )
++  );
++
++  assign reqrsp_rsp_o.q_ready = obi_rsp_i.gnt;
++  assign reqrsp_rsp_o.p_valid = ~buf_empty;
++  assign reqrsp_rsp_o.p.error = buf_p.error;
++  assign reqrsp_rsp_o.p.data  = upper_word_access ? {buf_p.data, 32'h0000_0000} : {32'h0000_0000, buf_p.data};
++
++`ifndef SYNTHESIS
++  assert property (@(posedge clk_i) disable iff (!rst_ni) obi_rsp_i.rvalid |-> !buf_full)
++    else $fatal(1, "reqrsp64_to_obi32: response lost, more than %0d requests open", RespDepth);
++`endif
+ 
+ endmodule : reqrsp64_to_obi32
+diff --git a/hw/tile/converters/tcdm2obi.sv b/hw/tile/converters/tcdm2obi.sv
+index 2b4e083..c1df475 100644
+--- a/hw/tile/converters/tcdm2obi.sv
++++ b/hw/tile/converters/tcdm2obi.sv
+@@ -40,10 +40,11 @@ module tcdm2obi
+ 
+   localparam int unsigned ObiAddW = $bits(obi_req_o.a.addr);
+ 
+-  logic       amo_detected;
++  logic       amo_we;    // Every AMO but LR writes memory
+   logic [5:0] amo_atop;
+ 
+-  assign amo_detected = (tcdm_req_i.q.amo != reqrsp_pkg::AMONone);
++  assign amo_we = (tcdm_req_i.q.amo != reqrsp_pkg::AMONone) &
++                  (tcdm_req_i.q.amo != reqrsp_pkg::AMOLR);
+ 
+   always_comb begin
+     amo_atop = 6'h00;
+@@ -66,7 +67,7 @@ module tcdm2obi
+   // TCDM → OBI Request (combinatorial)
+   assign obi_req_o.req                  = tcdm_req_i.q_valid;
+   assign obi_req_o.a.addr               = ObiAddW'(tcdm_req_i.q.addr);  // TCDM offset, zero extended
+-  assign obi_req_o.a.we                 = tcdm_req_i.q.write | amo_detected;
++  assign obi_req_o.a.we                 = tcdm_req_i.q.write | amo_we;
+   assign obi_req_o.a.wdata              = tcdm_req_i.q.data;
+   assign obi_req_o.a.be                 = tcdm_req_i.q.strb;
+   assign obi_req_o.a.aid                = '0;
+diff --git a/hw/tile/magia_isle.sv b/hw/tile/magia_isle.sv
+index 44d67dc..45293d4 100644
+--- a/hw/tile/magia_isle.sv
++++ b/hw/tile/magia_isle.sv
+@@ -1663,11 +1663,16 @@ module magia_isle
+     assign eu_events.acc  [magia_tile_pkg::EU_ACC_SPATZ_DONE]    = spatz_done;
+     assign eu_events.other[magia_tile_pkg::EU_OTHER_SPATZ_START] = spatz_start;
+ 
++    logic spatz_busy;
++    logic spatz_clk_run;
++
++    assign spatz_clk_run = spatz_clk_en | spatz_busy;
++
+     tc_clk_gating spatz_clock_gating (
+-      .clk_i     ( sys_clk      ),
+-      .en_i      ( spatz_clk_en ),
+-      .test_en_i ( test_mode_i  ),
+-      .clk_o     ( spatz_clk    )
++      .clk_i     ( sys_clk       ),
++      .en_i      ( spatz_clk_run ),
++      .test_en_i ( test_mode_i   ),
++      .clk_o     ( spatz_clk     )
+     );
+ 
+     magia_tile_pkg::core_obi_data_req_t spatz_obi_req;
+@@ -1794,6 +1799,28 @@ module magia_isle
+       .axi_rsp_i            ( spatz_icache_axi_rsp     )
+     );
+ 
++    // Spatz still fetches after its done: a stopped clock would lose the open accesses and hang it at the next enable
++    logic [3:0] spatz_open_d;
++    logic [3:0] spatz_open_q;
++
++    always_comb begin
++      spatz_open_d = spatz_open_q;
++      if (spatz_icache_axi_req.ar_valid & spatz_icache_axi_rsp.ar_ready)                              spatz_open_d++;
++      if (spatz_icache_axi_rsp.r_valid & spatz_icache_axi_req.r_ready & spatz_icache_axi_rsp.r.last)  spatz_open_d--;
++      if (spatz_obi_req.req & spatz_obi_rsp.gnt)                                                      spatz_open_d++;
++      if (spatz_obi_rsp.rvalid)                                                                       spatz_open_d--;
++    end
++
++    always_ff @(posedge sys_clk or negedge rst_ni) begin
++      if (!rst_ni) begin
++        spatz_open_q <= '0;
++      end else begin
++        spatz_open_q <= spatz_open_d;
++      end
++    end
++
++    assign spatz_busy = spatz_icache_axi_req.ar_valid | spatz_obi_req.req | (spatz_open_q != '0);
++
+     // Spatz bootrom, generated from spatz_init.S, behind an AXI-to-regbus bridge
+     magia_tile_pkg::reg_dma_req_t       bootrom_reg_req;
+     magia_tile_pkg::reg_dma_rsp_t       bootrom_reg_rsp;
+@@ -1826,11 +1853,17 @@ module magia_isle
+       .rdata_o ( bootrom_reg_rsp.rdata )
+     );
+ 
++    // The ROM answers one cycle after its address: a request right after a handshake must wait for its own data
++    logic bootrom_ready_d, bootrom_ready_q;
++
++    assign bootrom_ready_d       = bootrom_reg_req.valid & ~bootrom_ready_q;
++    assign bootrom_reg_rsp.ready = bootrom_ready_q;
++
+     always_ff @(posedge sys_clk or negedge rst_ni) begin
+       if (!rst_ni) begin
+-        bootrom_reg_rsp.ready <= 1'b0;
++        bootrom_ready_q <= 1'b0;
+       end else begin
+-        bootrom_reg_rsp.ready <= bootrom_reg_req.valid;
++        bootrom_ready_q <= bootrom_ready_d;
+       end
+     end
+ 
+diff --git a/sw/utils/idma_mm_utils.h b/sw/utils/idma_mm_utils.h
+index a57a1cb..93527c8 100644
+--- a/sw/utils/idma_mm_utils.h
++++ b/sw/utils/idma_mm_utils.h
+@@ -137,10 +137,6 @@ static inline void idma_mm_conf_dir(uint32_t is_l1_to_l2, uint32_t decouple_aw,
+     mmio32(IDMA_CONF_ADDR(is_l1_to_l2)) = conf_val;
+ }
+ 
+-static inline void idma_mm_conf_default_dir(uint32_t is_l1_to_l2) {
+-    idma_mm_conf_dir(is_l1_to_l2, 0, 0, 0, 0, 0, 0, 3);
+-}
+-
+ static inline uint32_t idma_mm_is_busy_dir(uint32_t is_l1_to_l2, uint32_t stream_id) {
+     if (stream_id >= 16) return 0;
+     uint32_t status = mmio32(IDMA_STATUS_ADDR(is_l1_to_l2, stream_id));
+@@ -161,6 +157,13 @@ static inline void idma_mm_set_collective_sel(uint32_t is_l1_to_l2, uint32_t col
+     mmio32(IDMA_COLLECTIVE_SEL_ADDR(is_l1_to_l2)) = collective_op;
+ }
+ 
++/* The collective registers keep their value: without this a unicast after collective() is still a multicast */
++static inline void idma_mm_conf_default_dir(uint32_t is_l1_to_l2) {
++    idma_mm_conf_dir(is_l1_to_l2, 0, 0, 0, 0, 0, 0, 3);
++    idma_mm_set_multicast_mask(is_l1_to_l2, 0);
++    idma_mm_set_collective_sel(is_l1_to_l2, 0);
++}
++
+ static inline uint32_t idma_mm_get_done_id_dir(uint32_t is_l1_to_l2, uint32_t stream_id) {
+     if (stream_id >= 16) return 0;
+     return mmio32(IDMA_DONE_ID_ADDR(is_l1_to_l2, stream_id));
+diff --git a/verilator/verilator.mk b/verilator/verilator.mk
+index 843c789..ba664bb 100644
+--- a/verilator/verilator.mk
++++ b/verilator/verilator.mk
+@@ -101,13 +101,14 @@ $(error VERILATOR_EXPECTED_TILE_SPECIALIZATIONS must be a positive integer)
+ endif
+ 
+ # Warnings waived to get this RTL through; --timing is needed by the testbench.
++# -fno-dfg-scoped: with it on, Verilator 5.052 stops on the tile with "Replacing DfgVertex with itself"
+ VERILATOR_ARGS = -Wno-fatal \
+ 	-Wno-style -Wno-timescalemod -Wno-redefmacro -Wno-implicit \
+ 	-Wno-ascrange -Wno-widthexpand -Wno-widthconcat -Wno-misindent \
+ 	-Wno-pinmissing -Wno-widthtrunc -Wno-unsigned -Wno-cmpconst \
+ 	-Wno-userfatal -Wno-caseincomplete -Wno-combdly -Wno-latch \
+ 	-Wno-blkandnblk -Wno-ENUMVALUE \
+-	-O3 --x-assign fast --x-initial fast $(VERILATOR_ASSERT_ARGS) \
++	-O3 -fno-dfg-scoped --x-assign fast --x-initial fast $(VERILATOR_ASSERT_ARGS) \
+ 	--timing --autoflush --threads $(VERILATOR_THREADS)
+ 
+ # Extra Verilator options from the command line

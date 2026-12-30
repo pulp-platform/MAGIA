@@ -1,0 +1,22 @@
+diff --git a/src/obi_to_axi.sv b/src/obi_to_axi.sv
+index b5774f8..f8e4a69 100644
+--- a/src/obi_to_axi.sv
++++ b/src/obi_to_axi.sv
+@@ -51,7 +51,7 @@ module obi_to_axi #(
+ 
+   typedef logic [AxiAddrWidth-1:0] axi_addr_t;
+ 
+-  logic [$clog2(AxiDataWidth/ObiCfg.DataWidth)-1:0] data_offset, rdata_offset;
++  logic [cf_math_pkg::idx_width(AxiDataWidth/ObiCfg.DataWidth)-1:0] data_offset, rdata_offset;
+ 
+   // Response FIFO control signals.
+   logic fifo_full, fifo_empty;
+@@ -306,7 +306,7 @@ module obi_to_axi #(
+   );
+ 
+   localparam int unsigned NumObiChans = AxiDataWidth/ObiCfg.DataWidth;
+-  localparam int unsigned NumObiChanWidth = $clog2(NumObiChans);
++  localparam int unsigned NumObiChanWidth = cf_math_pkg::idx_width(NumObiChans);
+ 
+   typedef logic[NumObiChanWidth-1:0] obi_chan_sel_t;
+ 

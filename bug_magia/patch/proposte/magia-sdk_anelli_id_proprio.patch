@@ -1,0 +1,24 @@
+diff --git a/drivers/fsync32/src/fsync32.c b/drivers/fsync32/src/fsync32.c
+index ee2595b9..0a89dfe5 100644
+--- a/drivers/fsync32/src/fsync32.c
++++ b/drivers/fsync32/src/fsync32.c
+@@ -364,7 +364,8 @@ void fsync32_hring()
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_x == 0) || (hartid_x == MESH_X_TILES - 1)) {
+-        uint32_t id = row_id_lookup(hartid_y);
++        // Id of its own: the row and column barriers use the lookup id on the same tree node
++        uint32_t id = row_id_lookup(hartid_y) + MESH_Y_TILES;
+         fsync(id, _FS_RC_LVL);
+     } else {
+         fsync(_FS_HRING_ID, _FS_HRING_AGGR);
+@@ -386,7 +387,8 @@ void fsync32_vring()
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_y == 0) || (hartid_y == MESH_Y_TILES - 1)) {
+-        uint32_t id = col_id_lookup(hartid_x);
++        // Id of its own: the row and column barriers use the lookup id on the same tree node
++        uint32_t id = col_id_lookup(hartid_x) + MESH_X_TILES;
+         fsync(id, _FS_RC_LVL);
+     } else {
+         fsync(_FS_VRING_ID, _FS_VRING_AGGR);

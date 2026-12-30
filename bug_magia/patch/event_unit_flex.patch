@@ -1,0 +1,15 @@
+diff --git a/rtl/event_unit_core.sv b/rtl/event_unit_core.sv
+index 252e664..15003c8 100644
+--- a/rtl/event_unit_core.sv
++++ b/rtl/event_unit_core.sv
+@@ -285,8 +285,9 @@ module event_unit_core
+     end
+ 
+     // clear only the events returned by the _wait_clear read; events arriving in this cycle are kept
++    // a buffer_clear granted to the periph port in the same cycle is applied too
+     if ( wait_clear_access_SP == 1'b1 )
+-      event_buffer_DN = (event_buffer_DP & ~event_mask_DP & irq_clear_mask) | master_event_lines_i;
++      event_buffer_DN = ((we_interc[2] ? wdata_event_buffer_interc : event_buffer_DP) & ~event_mask_DP & irq_clear_mask) | master_event_lines_i;
+     else if ( we_demux[2] == 1'b1 )
+       event_buffer_DN = (wdata_event_buffer_demux & irq_clear_mask) | master_event_lines_i;
+     else if ( we_interc[2] == 1'b1 )

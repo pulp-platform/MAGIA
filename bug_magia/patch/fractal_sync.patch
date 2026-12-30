@@ -1,0 +1,174 @@
+diff --git a/hw/fractal_sync_mp_rf.sv b/hw/fractal_sync_mp_rf.sv
+index f4df565..f5bd9b5 100644
+--- a/hw/fractal_sync_mp_rf.sv
++++ b/hw/fractal_sync_mp_rf.sv
+@@ -271,7 +271,8 @@ module fractal_sync_mp_rf_br #(
+         if ((check_i[j] | set_i[j]) && (reg_idx[j] == i)) sd_mask[i] = sd_i[j];
+       end
+     end
+-    assign sd_reg_d[i] = sd_reg_q[i] | sd_mask[i];
++    // The check frees the register: its directions must not reach the next barrier with the same signature
++    assign sd_reg_d[i] = check_reg[i] ? '0 : sd_reg_q[i] | sd_mask[i];
+   end
+ 
+   always_comb begin: reg_d_logic
+diff --git a/hw/fractal_sync_neighbor.sv b/hw/fractal_sync_neighbor.sv
+index 27b50ed..27e0bc5 100644
+--- a/hw/fractal_sync_neighbor.sv
++++ b/hw/fractal_sync_neighbor.sv
+@@ -73,11 +73,11 @@ module fractal_sync_neighbor
+ 
+   for (genvar i = 0; i < N_PORTS; i++) begin: gen_sync_req_rsp
+     assign sync_req[i]      = req_i[i].sync;
+-    assign id_d[i]          = sync_req[i] ? req_i[i].sig.id : '0;
++    assign id_d[i]          = sync_req[i] ? req_i[i].sig.id : id_q[i];
+     assign rsp_o[i].wake    = wake;
+     assign rsp_o[i].sig.lvl = 1'b1;
+     assign rsp_o[i].sig.id  = (wake & same_id) ? id[0] : '0;
+-    assign rsp_o[i].error   = (wake & same_id) ? 1'b0  : 1'b1;
++    assign rsp_o[i].error   = wake & ~same_id;
+   end
+ 
+   assign clear_sync_req = &sync_present_q;
+diff --git a/hw/fractal_sync_remote_rf.sv b/hw/fractal_sync_remote_rf.sv
+index 8f864c4..33b3b44 100644
+--- a/hw/fractal_sync_remote_rf.sv
++++ b/hw/fractal_sync_remote_rf.sv
+@@ -79,7 +79,6 @@ module fractal_sync_1d_remote_rf
+ /*******************************************************/
+ 
+   localparam int unsigned LOCAL_ID_WIDTH = ID_WIDTH-1;
+-  localparam int unsigned N_MAX_ID_REGS  = 2**LOCAL_ID_WIDTH;
+   localparam int unsigned N_DM_REGS      = (2**(ID_WIDTH+2)-2)/3;
+   localparam int unsigned SIG_WIDTH      = $clog2(N_DM_REGS);
+   localparam int unsigned MAX_SIG        = N_DM_REGS-1;
+@@ -120,12 +119,8 @@ module fractal_sync_1d_remote_rf
+ 
+   logic valid_sig[N_PORTS];
+ 
+-  logic pending_port[N_PORTS];
+-  
+-  logic selected_id[N_MAX_ID_REGS][N_PORTS];
+-  logic selected_id_bypass[N_MAX_ID_REGS][N_PORTS];
+-  logic selected_id_ignore[N_MAX_ID_REGS][N_PORTS];
+-  logic selected_id_active[N_MAX_ID_REGS];
++  logic same_sig_before[N_PORTS];
++  logic same_sig_after[N_PORTS];
+ 
+   logic check_rf[N_PORTS];
+   logic set_rf[N_PORTS];
+@@ -145,10 +140,6 @@ module fractal_sync_1d_remote_rf
+     assign local_sig[i] = sig[i][SIG_WIDTH-1:0];
+   end
+ 
+-  for (genvar i = 0; i < N_PORTS; i++) begin: gen_pending_port
+-    assign pending_port[i] = check_i[i] | set_i[i];
+-  end
+-
+ /*******************************************************/
+ /**              Signature Generator End              **/
+ /*******************************************************/
+@@ -160,42 +151,20 @@ module fractal_sync_1d_remote_rf
+     assign sig_err_o[i] = (~valid_sig[i] & (check_i[i] | set_i[i]));
+   end
+ 
+-  for (genvar i = 0; i < N_MAX_ID_REGS; i++) begin: gen_selected_id_bypass_ignore_active
+-    for (genvar j = 0; j < N_PORTS; j++) begin
+-      assign selected_id[i][j] = pending_port[j] && (local_id[j] == i) ? 1'b1 : 1'b0;
+-    end
+-
++  // Only requests are merged, and only when level and id match: a response always needs its own check
++  for (genvar i = 0; i < N_PORTS; i++) begin: gen_bypass_ignore_sd
+     always_comb begin
+-      selected_id_bypass[i] = '{default: '0};
++      same_sig_before[i] = 1'b0;
++      same_sig_after[i]  = 1'b0;
+       for (int unsigned j = 0; j < N_PORTS; j++) begin
+-        if (selected_id[i][j] == 1'b1) begin
+-          selected_id_bypass[i][j] = 1'b1;
+-          break;
++        if (set_i[i] && set_i[j] && (sig[i] == sig[j])) begin
++          if (j < i) same_sig_before[i] = 1'b1;
++          if (j > i) same_sig_after[i]  = 1'b1;
+         end
+       end
+     end
+-
+-    for (genvar j = 0; j < N_PORTS; j++) begin
+-      assign selected_id_ignore[i][j] = selected_id[i][j] & ~selected_id_bypass[i][j];
+-    end
+-
+-    always_comb begin
+-      selected_id_active[i] = 1'b0;
+-      for (int unsigned j = 0; j < N_PORTS; j++) begin
+-        selected_id_active[i] |= selected_id_ignore[i][j];
+-      end
+-    end
+-  end
+-
+-  for (genvar i = 0; i < N_PORTS; i++) begin: gen_bypass_ignore_sd
+-    always_comb begin
+-      bypass_o[i] = 1'b0;
+-      ignore_o[i] = 1'b0;
+-      for (int unsigned j = 0; j < N_MAX_ID_REGS; j++) begin
+-        bypass_o[i] |= (selected_id_bypass[j][i] & selected_id_active[j]);
+-        ignore_o[i] |= selected_id_ignore[j][i];
+-      end
+-    end
++    assign ignore_o[i] = same_sig_before[i];
++    assign bypass_o[i] = same_sig_after[i] & ~same_sig_before[i];
+     assign sd_rf[i] = bypass_o[i] | ignore_o[i] ? fractal_sync_pkg::SD_BOTH : sd_i[i];
+   end
+ 
+diff --git a/hw/trees/fractal_sync_16x16.sv b/hw/trees/fractal_sync_16x16.sv
+index a1c4ae0..1fdcdce 100644
+--- a/hw/trees/fractal_sync_16x16.sv
++++ b/hw/trees/fractal_sync_16x16.sv
+@@ -101,7 +101,7 @@ package fractal_sync_16x16_pkg;
+                                                                                     fractal_sync_pkg::DM_ALT_ARB,
+                                                                                     fractal_sync_pkg::DM_ALT_ARB};
+   localparam int unsigned                  N_LOCAL_REGS_2D[N_2D_ITL_LEVELS]     = '{2, 8,  32, 128};
+-  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{4, 16, 64, 256};
++  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{8, 16, 64, 256};
+   localparam bit                           RX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{0, 0, 0, 0};
+   localparam bit                           TX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{0, 0, 0, 0};
+   localparam bit                           LOCAL_FIFO_COMB_2D[N_2D_ITL_LEVELS]  = '{0, 0, 0, 0};
+diff --git a/hw/trees/fractal_sync_32x32.sv b/hw/trees/fractal_sync_32x32.sv
+index ec72a59..1d03e91 100644
+--- a/hw/trees/fractal_sync_32x32.sv
++++ b/hw/trees/fractal_sync_32x32.sv
+@@ -105,7 +105,7 @@ package fractal_sync_32x32_pkg;
+                                                                                     fractal_sync_pkg::DM_ALT_ARB,
+                                                                                     fractal_sync_pkg::DM_ALT_ARB};
+   localparam int unsigned                  N_LOCAL_REGS_2D[N_2D_ITL_LEVELS]     = '{2, 8,  32, 128, 512};
+-  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{4, 16, 64, 256, 1024};
++  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{8, 16, 64, 256, 1024};
+   localparam bit                           RX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{0, 0, 0, 0, 0};
+   localparam bit                           TX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{0, 0, 0, 0, 0};
+   localparam bit                           LOCAL_FIFO_COMB_2D[N_2D_ITL_LEVELS]  = '{0, 0, 0, 0, 0};
+diff --git a/hw/trees/fractal_sync_4x4.sv b/hw/trees/fractal_sync_4x4.sv
+index d73ea7a..12c4295 100644
+--- a/hw/trees/fractal_sync_4x4.sv
++++ b/hw/trees/fractal_sync_4x4.sv
+@@ -93,7 +93,7 @@ package fractal_sync_4x4_pkg;
+   localparam fractal_sync_pkg::arb_e       ARBITER_TYPE_2D[N_2D_ITL_LEVELS]     = '{fractal_sync_pkg::FA_ARB,
+                                                                                     fractal_sync_pkg::FA_ARB};
+   localparam int unsigned                  N_LOCAL_REGS_2D[N_2D_ITL_LEVELS]     = '{2, 8};
+-  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{4, 16};
++  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{8, 16};
+   localparam bit                           RX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{1, 1};
+   localparam bit                           TX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{1, 1};
+   localparam bit                           LOCAL_FIFO_COMB_2D[N_2D_ITL_LEVELS]  = '{1, 1};
+diff --git a/hw/trees/fractal_sync_8x8.sv b/hw/trees/fractal_sync_8x8.sv
+index e174300..9d9835f 100644
+--- a/hw/trees/fractal_sync_8x8.sv
++++ b/hw/trees/fractal_sync_8x8.sv
+@@ -97,7 +97,7 @@ package fractal_sync_8x8_pkg;
+                                                                                     fractal_sync_pkg::FA_ARB,
+                                                                                     fractal_sync_pkg::FA_ARB};
+   localparam int unsigned                  N_LOCAL_REGS_2D[N_2D_ITL_LEVELS]     = '{2, 8,  32};
+-  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{4, 16, 64};
++  localparam int unsigned                  N_REMOTE_LINES_2D[N_2D_ITL_LEVELS]   = '{8, 16, 64};
+   localparam bit                           RX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{1, 1, 0};
+   localparam bit                           TX_FIFO_COMB_2D[N_2D_ITL_LEVELS]     = '{1, 1, 0};
+   localparam bit                           LOCAL_FIFO_COMB_2D[N_2D_ITL_LEVELS]  = '{1, 1, 0};

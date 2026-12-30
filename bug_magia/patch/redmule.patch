@@ -1,0 +1,504 @@
+diff --git a/rtl/ctrl/redmule_target_decoder.sv b/rtl/ctrl/redmule_target_decoder.sv
+index c3af845..f0b27dc 100644
+--- a/rtl/ctrl/redmule_target_decoder.sv
++++ b/rtl/ctrl/redmule_target_decoder.sv
+@@ -31,6 +31,7 @@ module redmule_target_decoder
+   logic                                     job_trigger;
+   logic                                     job_done;
+   logic [31:0]                              job_status;
++  logic [31:0]                              job_status_now;
+   redmule_regif__hwpe_ctrl_job_indep__out_t job_indep_regs;
+   logic                                     job_dep_regs_valid;
+   redmule_regif__hwpe_ctrl_job_dep__out_t   job_dep_regs;
+@@ -70,7 +71,7 @@ module redmule_target_decoder
+     .target               ( target             ),
+     .job_trigger_o        ( job_trigger        ),
+     .job_done_i           ( job_done           ),
+-    .job_status_i         ( job_status         ),
++    .job_status_i         ( job_status_now     ),
+     .job_indep_regs_o     ( job_indep_regs     ),
+     .job_dep_regs_valid_o ( job_dep_regs_valid ),
+     .job_dep_regs_o       ( job_dep_regs       ),
+@@ -129,6 +130,9 @@ module redmule_target_decoder
+     end
+   end
+ 
++  // job_status follows the trigger by one cycle, a read right after the trigger must not see an idle engine
++  assign job_status_now = job_status | {31'b0, job_trigger & config_ready_i};
++
+   // Assign `config_o` depending on the queue state.
+   //   - first job at head of a queue: directly from hwif_out
+   //   - else: from hardware job queue
+diff --git a/rtl/redmule_ctrl.sv b/rtl/redmule_ctrl.sv
+index 6392573..9ad29d4 100644
+--- a/rtl/redmule_ctrl.sv
++++ b/rtl/redmule_ctrl.sv
+@@ -201,7 +201,8 @@ module redmule_ctrl
+   /*                            Other combinational assigmnets                                   */
+   /*---------------------------------------------------------------------------------------------*/
+ 
+-  assign evt_o   = flgs_streamer_i.z_stream_sink_flags.done && ~set_offset_q;
++  // The sink is done while the last stores still wait for a grant in the store FIFO
++  assign evt_o   = current == REDMULE_FINISHED;
+ 
+   assign clear_o = target_clear_i || latch_clear || current == REDMULE_FINISHED || loopback_reset;
+ 
+diff --git a/rtl/redmule_pkg.sv b/rtl/redmule_pkg.sv
+index 8c94f03..1e8aba8 100644
+--- a/rtl/redmule_pkg.sv
++++ b/rtl/redmule_pkg.sv
+@@ -60,6 +60,7 @@ package redmule_pkg;
+     logic                        h_shift;
+     logic                        load;
+     logic                        pad_setup;
++    logic                        pad_nan;
+     logic [$clog2(MaxDim):0]     width;
+     logic [$clog2(MaxDepth)-1:0] height;
+     logic [$clog2(MaxDepth)-1:0] slots;
+@@ -70,6 +71,7 @@ package redmule_pkg;
+   typedef struct packed {
+     logic empty;
+     logic full;
++    logic valid;  // the next element is ready for the shift
+   } x_buffer_flgs_t;
+ 
+   typedef struct packed {
+@@ -77,6 +79,7 @@ package redmule_pkg;
+     logic                        load;
+     logic [$clog2(MaxDepth)-1:0] width;
+     logic [$clog2(MaxDim):0]     height;
++    logic                        pad_nan;
+     logic [MaxDim-1:0]           zero_set;
+   } w_buffer_ctrl_t;
+ 
+diff --git a/rtl/redmule_scheduler.sv b/rtl/redmule_scheduler.sv
+index 90248b3..c2d45da 100644
+--- a/rtl/redmule_scheduler.sv
++++ b/rtl/redmule_scheduler.sv
+@@ -173,7 +173,7 @@ module redmule_scheduler
+     end
+   end
+ 
+-  assign x_done_en = /*flgs_streamer_i.x_stream_source_flags.ready_start &&*/ x_rows_iter_en && x_rows_iter_q == x_config.x_rows_iter-1 && x_w_iters_q == x_config.w_cols_iter-1 && x_cols_iter_q == x_config.x_cols_iter-1;
++  assign x_done_en = /*flgs_streamer_i.x_stream_source_flags.ready_start &&*/ ~x_config_empty && x_rows_iter_en && x_rows_iter_q == x_config.x_rows_iter-1 && x_w_iters_q == x_config.w_cols_iter-1 && x_cols_iter_q == x_config.x_cols_iter-1;
+ 
+   // For N <= Height, the "internal N" is promoted to MinimumSizeN = MinimumSizeNFactor*Height W-row
+   // steps by the tiler (see redmule_tiler.sv). The X buffer must then iterate the same number of
+@@ -191,6 +191,8 @@ module redmule_scheduler
+                                  : (x_cols_iter_q == x_config.x_cols_iter-1 && x_config.x_cols_lftovr != '0 ? x_config.x_buffer_slots : D);
+   assign cntrl_x_buffer_o.width  = x_rows_iter_q == x_config.x_rows_iter-1 && x_config.x_rows_lftovr != '0 ? x_config.x_rows_lftovr : W;
+ 
++  assign cntrl_x_buffer_o.pad_nan = x_config.stage_1_op != FPU_FMADD;
++
+   /******************************
+    *      X Shift Control       *
+    ******************************/
+@@ -212,7 +214,7 @@ module redmule_scheduler
+   always_ff @(posedge clk_i or negedge rst_ni) begin : x_shift_offset
+     if(~rst_ni) begin
+       x_shift_offs_q <= '0;
+-    end else if(clear_i) begin
++    end else if(clear_i || cntrl_scheduler_i.rst) begin
+       x_shift_offs_q <= '0;
+     end else if (flgs_x_buffer_i.full && flgs_x_buffer_i.empty) begin
+       x_shift_offs_q <= x_shift_cnt_q + x_shift_offs_q;
+@@ -382,9 +384,12 @@ module redmule_scheduler
+   assign small_n_promoted = (w_config.n_size <= H);
+   assign cntrl_w_buffer_o.height = small_n_promoted
+                                  ? (w_rows_iter_q < H ? w_config.n_size[$clog2(MaxDim)-1:0] : '0)
+-                                 : (w_rows_iter_q >= w_config.w_rows_iter-(NumPipeRegs+1) && w_config.w_rows_lftovr != '0 ? w_config.w_rows_lftovr : H);
++                                 : (w_rows_iter_q >= w_config.w_rows_iter-H && w_config.w_rows_lftovr != '0 ? w_config.w_rows_lftovr : H);
+   assign cntrl_w_buffer_o.width  = w_cols_iter_q == w_config.w_cols_iter-1 && w_config.w_cols_lftovr != '0 ? w_config.w_cols_lftovr : D;
+ 
++  // A padded row must not change the accumulator: 0 does it for the FMA, min and max ignore a NaN operand
++  assign cntrl_w_buffer_o.pad_nan = w_config.stage_1_op != FPU_FMADD;
++
+   assign cntrl_w_buffer_o.load  = current_state == LOAD_W && ~stall_engine && ~w_done;
+   assign cntrl_w_buffer_o.shift = (current_state == LOAD_W || current_state == WAIT) && ~stall_engine;
+ 
+@@ -436,7 +441,7 @@ module redmule_scheduler
+ 
+   logic [$clog2(W):0]             y_width, z_width, z_rows;
+   logic [$clog2(D):0]             y_height, z_height;
+-  logic [$clog2(D):0]             y_push_height;
++  logic [$clog2(D):0]             y_push_height, z_avail_height;
+ 
+   logic y_config_pop;
+   assign y_config_pop = y_rows_iter_q == y_config.x_rows_iter-1 && y_rows_iter_en && ~y_config_empty;
+@@ -539,7 +544,8 @@ module redmule_scheduler
+     end
+   end
+ 
+-  assign y_cols_iter_en = flgs_z_buffer_i.empty;
++  // The size of the next push is read before the last Z store ends, so the count follows the pushes
++  assign y_cols_iter_en = flgs_z_buffer_i.y_pushed;
+   assign y_cols_iter_d  = y_cols_iter_q == y_config.w_cols_iter-1 ? '0 : y_cols_iter_q + 1;
+ 
+   always_ff @(posedge clk_i or negedge rst_ni) begin : y_rows_iteration
+@@ -643,8 +649,21 @@ module redmule_scheduler
+     end
+   end
+ 
+-  assign z_avail_counter_d = z_avail_counter_q == z_height-1 ? '0 : z_avail_counter_q + 1;
+-  assign z_avail_clr       = z_avail_en && ~stall_engine && z_avail_counter_q == z_height-1;
++  // In a long stall the store of the tile can end before this count does, and z_height moves on to the next tile
++  always_ff @(posedge clk_i or negedge rst_ni) begin : z_avail_height_register
++    if (~rst_ni) begin
++      z_avail_height <= '0;
++    end else begin
++      if (clear_i || cntrl_scheduler_i.rst) begin
++        z_avail_height <= '0;
++      end else if (z_wait_clr) begin
++        z_avail_height <= z_height;
++      end
++    end
++  end
++
++  assign z_avail_counter_d = z_avail_counter_q == z_avail_height-1 ? '0 : z_avail_counter_q + 1;
++  assign z_avail_clr       = z_avail_en && ~stall_engine && z_avail_counter_q == z_avail_height-1;
+ 
+   always_ff @(posedge clk_i or negedge rst_ni) begin : y_push_enable_register
+     if(~rst_ni) begin
+@@ -772,8 +791,8 @@ module redmule_scheduler
+     row_clk_en_d = '0;
+ 
+     if (computing && ~stall_engine) begin
+-      for (int i = 0; i < z_width; i++) begin
+-        row_clk_en_d[i] = 1'b1;
++      for (int i = 0; i < W; i++) begin
++        row_clk_en_d[i] = i < z_width;
+       end
+     end
+   end
+@@ -813,6 +832,11 @@ module redmule_scheduler
+   assign check_x_full      = flgs_x_buffer_i.full;
+   assign check_x_full_en   = x_refill && x_shift_cnt_q == (H-1 - x_shift_offs_q) && ~x_done;
+ 
++  // The check above allows for a full buffer, but X tiles that come late leave it with fewer elements
++  logic check_x_valid, check_x_valid_en;
++  assign check_x_valid     = flgs_x_buffer_i.valid;
++  assign check_x_valid_en  = ~x_done;
++
+   // Check if the new Y rows are loaded and ready to be pushed
+   // Only enable this check when the results of an iteration are available
+   assign check_y_loaded    = flgs_z_buffer_i.loaded;
+@@ -823,6 +847,7 @@ module redmule_scheduler
+    ******************************/
+   assign stall_engine = current_state == LOAD_W && (
+                           ~check_w_valid  && check_w_valid_en     ||
++                          ~check_x_valid  && check_x_valid_en     ||
+                           ~check_y_loaded && check_y_loaded_en
+                         ) || z_wait_counter_q == NumPipeRegs && flgs_z_buffer_i.z_priority
+                           || current_state == WAIT && ~check_x_full && check_x_full_en;
+diff --git a/rtl/redmule_streamer.sv b/rtl/redmule_streamer.sv
+index 1b9eea8..62349e8 100644
+--- a/rtl/redmule_streamer.sv
++++ b/rtl/redmule_streamer.sv
+@@ -29,7 +29,7 @@ module redmule_streamer
+   // in-flight response latency.
+   parameter  int unsigned           Height       = MaxDim ,
+   parameter  int unsigned           NumPipeRegs  = MaxPipeRegs-1,
+-  parameter  int unsigned           FpFormat     = FP16    ,
++  parameter  fpnew_pkg::fp_format_e FpFormat     = FP16    ,
+   parameter  int unsigned           EccChunkSize = 32      ,
+   parameter fpnew_pkg::fmt_logic_t  FpFmtConfig  = 6'b001101,
+   parameter fpnew_pkg::ifmt_logic_t IntFmtConfig = 4'b1000,
+@@ -60,9 +60,6 @@ module redmule_streamer
+ 
+ localparam int unsigned EW  = `HCI_SIZE_GET_EW(tcdm);
+ 
+-// Cast in/out modules operate on misaligned DataW
+-localparam int unsigned CastDataW = DataW + (MisalignedAccessSupport ? 32 : 0);
+-
+ // Non-ECC variant of tcdm size params, used for all internal (non-ECC) interfaces
+ localparam hci_size_parameter_t `HCI_SIZE_PARAM(ldst_tcdm) = '{
+   DW:  `HCI_SIZE_GET_DW(tcdm),
+@@ -281,11 +278,37 @@ end
+ 
+ /************************************ Store Channel *************************************/
+ /* The store channel of the streamer connects the incoming stream interface (Z stream)  *
+- * to an HCI core sink module that translates the stream into a TCDM protocol. This     *
+- * sink module then connects to a cast unit to cast data from one FP format to another. *
+- * The result of the cast unit enters a TCDM FIFO that eventually connects to the store *
++ * to a cast unit to cast data from one FP format to another. The result of the cast    *
++ * unit enters an HCI core sink module that translates the stream into a TCDM protocol. *
++ * This sink module then connects to a TCDM FIFO that eventually connects to the store  *
+  * side (virt_tcdm[NumStreamSources]) of the LD/ST multiplexer.                         */
+ 
++logic cast;
++assign cast = (ctrl_i.input_cast_src_fmt == fpnew_pkg::FP16) ? 1'b0: 1'b1;
++
++hwpe_stream_intf_stream #( .DATA_WIDTH ( DataW ) ) z_cast ( .clk( clk_i ) );
++
++// Store cast unit
++// The cast changes the position of the bytes, so it comes before the sink moves them to a misaligned address
++redmule_castout #(
++  .DataW         ( DataW        ),
++  .FpFmtConfig   ( FpFmtConfig  ),
++  .IntFmtConfig  ( IntFmtConfig ),
++  .SrcFormat     ( FpFormat     )
++) i_store_cast   (
++  .clk_i                                     ,
++  .rst_ni                                    ,
++  .clear_i                                   ,
++  .cast_i       ( cast                       ),
++  .src_i        ( z_stream_i.data            ),
++  .dst_fmt_i    ( ctrl_i.output_cast_dst_fmt ),
++  .dst_o        ( z_cast.data                )
++);
++
++assign z_cast.valid     = z_stream_i.valid;
++assign z_cast.strb      = z_stream_i.strb;
++assign z_stream_i.ready = z_cast.ready;
++
+ // Sink module that turns the incoming Z stream into TCDM.
+ `HCI_INTF_EXPLICIT_PARAM(zstream2cast, clk_i, `HCI_SIZE_PARAM(ldst_tcdm));
+ hci_core_sink         #(
+@@ -298,7 +321,7 @@ hci_core_sink         #(
+   .clear_i             ( clear_i                     ),
+   .enable_i            ( enable_i                    ),
+   .tcdm                ( zstream2cast                ),
+-  .stream              ( z_stream_i                  ),
++  .stream              ( z_cast                      ),
+   .ctrl_i              ( ctrl_i.z_stream_sink_ctrl   ),
+   .flags_o             ( flags_o.z_stream_sink_flags )
+ );
+@@ -320,33 +343,12 @@ hci_core_intf #(
+ ) z_fifo_d ( .clk ( clk_i ) );
+ `HCI_INTF_EXPLICIT_PARAM(z_fifo_q, clk_i, `HCI_SIZE_PARAM(ldst_tcdm));
+ 
+-logic cast;
+-assign cast = (ctrl_i.input_cast_src_fmt == fpnew_pkg::FP16) ? 1'b0: 1'b1;
+-
+-// Store cast unit
+-// This unit uses only the data bus of the TCDM interface. The other buses
+-// are assigned manually.
+-redmule_castout #(
+-  .DataW         ( CastDataW    ),
+-  .FpFmtConfig   ( FpFmtConfig  ),
+-  .IntFmtConfig  ( IntFmtConfig ),
+-  .SrcFormat     ( FpFormat     )
+-) i_store_cast   (
+-  .clk_i                                     ,
+-  .rst_ni                                    ,
+-  .clear_i                                   ,
+-  .cast_i       ( cast                      ),
+-  .src_i        (zstream2cast.data          ),
+-  .dst_fmt_i    (ctrl_i.output_cast_dst_fmt ),
+-  .dst_o        (z_fifo_d.data              )
+-);
+-
+ // Left TCDM buses assignment.
+ assign z_fifo_d.req          = zstream2cast.req;
+ assign zstream2cast.gnt      = z_fifo_d.gnt;
+ assign z_fifo_d.add          = zstream2cast.add;
+ assign z_fifo_d.wen          = zstream2cast.wen;
+-// do not assign z_fifo_d.data <-> zstream2cast.data
++assign z_fifo_d.data         = zstream2cast.data;
+ assign z_fifo_d.be           = zstream2cast.be;
+ assign z_fifo_d.r_ready      = zstream2cast.r_ready;
+ assign z_fifo_d.user         = zstream2cast.user;
+@@ -387,9 +389,9 @@ hci_core_assign i_store_assign ( .tcdm_target (z_fifo_q), .tcdm_initiator (virt_
+  * stream interfaces: X stream (ID: 0), W stream (ID: 1), and Y stream (ID: 2). The load side *
+  * (virt_tcdm[0]) of the LD/ST multiplexer connects to another multiplexer that splits the    *
+  * icoming TCDM bus into three TCDM interfaces (X, W, and Y). Each interface connects to its  *
+- * own FIFO, and then to a cas unit that casts the data from one FP format to another. Then,  *
+- * the output of the cast connects to a dedicated HCI core source unit used to translate the  *
+- * incoming TCDM protocls into stream.                                                        */
++ * own FIFO, and then to a dedicated HCI core source unit used to translate the incoming TCDM *
++ * protocols into stream. Then, the stream enters a cast unit that casts the data from one FP *
++ * format to another.                                                                         */
+ 
+ // Virtual TCDM interfaces
+ // X   -> virt_tcdm[0]
+@@ -448,6 +450,7 @@ hci_core_intf #(
+ ) tcdm_cast [0:NumStreamSources-1] ( .clk ( clk_i ) );
+ 
+ hwpe_stream_intf_stream #( .DATA_WIDTH ( DataW ) ) out_stream [0:NumStreamSources-1] ( .clk( clk_i ) );
++hwpe_stream_intf_stream #( .DATA_WIDTH ( DataW ) ) cast_stream [0:NumStreamSources-1] ( .clk( clk_i ) );
+ 
+ hci_package::hci_streamer_ctrl_t        [NumStreamSources-1:0] source_ctrl;
+ hci_package::hci_streamer_flags_t       [NumStreamSources-1:0] source_flags;
+@@ -469,7 +472,7 @@ for (genvar i = 0; i < NumStreamSources; i++) begin: gen_tcdm2stream
+   // is pending - which happens routinely once the ROB lets requests wait
+   // for a grant across many cycles. The ROB already buffers/reorders on
+   // this channel, so the FIFO's buffering is redundant here: skip it and
+-  // wire the cast unit straight to the ROB when outstanding is enabled.
++  // wire the source straight to the ROB when outstanding is enabled.
+   if (EnableReordering) begin : gen_no_load_tcdm_fifo
+     hci_core_assign i_load_tcdm_bypass ( .tcdm_target (load_fifo_q[i]), .tcdm_initiator (load_fifo_d[i]) );
+   end else begin : gen_load_tcdm_fifo
+@@ -487,24 +490,6 @@ for (genvar i = 0; i < NumStreamSources; i++) begin: gen_tcdm2stream
+     );
+   end
+ 
+-  // Load cast unit
+-  // This unit uses only the data bus of the TCDM interface. The other buses
+-  // are assigned manually.
+-  redmule_castin #(
+-    .DataW        ( CastDataW    ),
+-    .FpFmtConfig  ( FpFmtConfig  ),
+-    .IntFmtConfig ( IntFmtConfig ),
+-    .DstFormat    ( FpFormat     )
+-  ) i_load_cast   (
+-    .clk_i                                     ,
+-    .rst_ni                                    ,
+-    .clear_i                                   ,
+-    .cast_i       ( cast                      ),
+-    .src_i        ( load_fifo_q[i].r_data     ),
+-    .src_fmt_i    ( ctrl_i.input_cast_src_fmt ),
+-    .dst_o        ( tcdm_cast[i].r_data       )
+-  );
+-
+   // Left TCDM buses assignment.
+   assign load_fifo_q[i].req      = tcdm_cast[i].req;
+   assign tcdm_cast[i].gnt        = load_fifo_q[i].gnt;
+@@ -516,7 +501,7 @@ for (genvar i = 0; i < NumStreamSources; i++) begin: gen_tcdm2stream
+   assign load_fifo_q[i].user     = tcdm_cast[i].user;
+   assign load_fifo_q[i].id       = tcdm_cast[i].id;
+   assign tcdm_cast[i].r_valid    = load_fifo_q[i].r_valid;
+-  // do not assign tcdm_cast[i].r_data = load_fifo_q[i].r_data
++  assign tcdm_cast[i].r_data     = load_fifo_q[i].r_data;
+   assign tcdm_cast[i].r_opc      = load_fifo_q[i].r_opc;
+   assign tcdm_cast[i].r_user     = load_fifo_q[i].r_user;
+   assign tcdm_cast[i].r_id       = load_fifo_q[i].r_id;
+@@ -550,6 +535,27 @@ for (genvar i = 0; i < NumStreamSources; i++) begin: gen_tcdm2stream
+     .ctrl_i              ( source_ctrl[i]  ),
+     .flags_o             ( source_flags[i] )
+   );
++
++  // Load cast unit
++  // The source has already removed the misalignment, the narrow elements start at bit 0
++  redmule_castin #(
++    .DataW        ( DataW        ),
++    .FpFmtConfig  ( FpFmtConfig  ),
++    .IntFmtConfig ( IntFmtConfig ),
++    .DstFormat    ( FpFormat     )
++  ) i_load_cast   (
++    .clk_i                                     ,
++    .rst_ni                                    ,
++    .clear_i                                   ,
++    .cast_i       ( cast                      ),
++    .src_i        ( out_stream[i].data        ),
++    .src_fmt_i    ( ctrl_i.input_cast_src_fmt ),
++    .dst_o        ( cast_stream[i].data       )
++  );
++
++  assign cast_stream[i].valid = out_stream[i].valid;
++  assign cast_stream[i].strb  = out_stream[i].strb;
++  assign out_stream[i].ready  = cast_stream[i].ready;
+ end
+ 
+ // Assign flags in the vector to the relative output buses.
+@@ -558,13 +564,13 @@ assign flags_o.w_stream_source_flags = source_flags[WsourceStreamId];
+ assign flags_o.y_stream_source_flags = source_flags[YsourceStreamId];
+ 
+ // Assign resulting streams.
+-hwpe_stream_assign i_xstream_assign ( .push_i( out_stream[XsourceStreamId] ) ,
++hwpe_stream_assign i_xstream_assign ( .push_i( cast_stream[XsourceStreamId] ),
+                                       .pop_o ( x_stream_o                  ) );
+ 
+-hwpe_stream_assign i_wstream_assign ( .push_i( out_stream[WsourceStreamId] ) ,
++hwpe_stream_assign i_wstream_assign ( .push_i( cast_stream[WsourceStreamId] ),
+                                       .pop_o ( w_stream_o                  ) );
+ 
+-hwpe_stream_assign i_ystream_assign ( .push_i( out_stream[YsourceStreamId] ) ,
++hwpe_stream_assign i_ystream_assign ( .push_i( cast_stream[YsourceStreamId] ),
+                                       .pop_o ( y_stream_o                  ) );
+ 
+ `ifndef SYNTHESIS
+diff --git a/rtl/w_buffer/redmule_w_buffer.sv b/rtl/w_buffer/redmule_w_buffer.sv
+index fd51cb9..0b6c8ed 100644
+--- a/rtl/w_buffer/redmule_w_buffer.sv
++++ b/rtl/w_buffer/redmule_w_buffer.sv
+@@ -32,6 +32,8 @@ localparam int unsigned C         = (D+NumRegs)/(NumRegs+1);
+ localparam int unsigned EL_ADDR_W = $clog2(NumRegs+1);
+ localparam int unsigned EL_DATA_W = (NumRegs+1)*BITW;
+ 
++localparam logic [BITW-1:0] NAN = {1'b0, {(fpnew_pkg::exp_bits(FpFormat)+1){1'b1}}, {(fpnew_pkg::man_bits(FpFormat)-1){1'b0}}};
++
+ logic [$clog2(H):0]            w_row;
+ 
+ logic [H-1:0][BITW-1:0]        w_buffer_q;
+@@ -54,7 +56,8 @@ logic [$clog2(H)-1:0] buf_write_addr;
+ logic [H-1:0][$clog2(NumRegs+1)+$clog2(C)+$clog2(H)-1:0] buf_read_addr;
+ 
+ for (genvar d = 0; d < D; d++) begin : gen_zero_padding
+-  assign w_data[d] = (d < ctrl_i.width && w_row < ctrl_i.height) ? w_buffer_i[(d+1)*BITW-1:d*BITW] : '0;
++  assign w_data[d] = (d < ctrl_i.width && w_row < ctrl_i.height) ? w_buffer_i[(d+1)*BITW-1:d*BITW] :
++                     ctrl_i.pad_nan                              ? NAN                             : '0;
+ end
+ 
+ assign buf_write_en   = ctrl_i.load;
+diff --git a/rtl/x_buffer/redmule_x_buffer.sv b/rtl/x_buffer/redmule_x_buffer.sv
+index f9264a5..d24b6d9 100644
+--- a/rtl/x_buffer/redmule_x_buffer.sv
++++ b/rtl/x_buffer/redmule_x_buffer.sv
+@@ -31,6 +31,8 @@ localparam int unsigned          W          = Width
+ localparam int unsigned D         = DataW/(H*FpWidth);
+ localparam int unsigned TOT_DEPTH = H*D;
+ 
++localparam logic [FpWidth-1:0] NAN = {1'b0, {(fpnew_pkg::exp_bits(FpFormat)+1){1'b1}}, {(fpnew_pkg::man_bits(FpFormat)-1){1'b0}}};
++
+ typedef enum logic [2:0] {
+   PRELOAD,
+   FAST_FILL,
+@@ -43,6 +45,7 @@ typedef enum logic [2:0] {
+ logic [$clog2(W):0]             w_index_d, w_index_q;
+ logic [$clog2(H)-1:0]           h_index_r, h_index_w;
+ logic [W-1:0][FpWidth-1:0]         x_pad_q;
++logic [W-1:0][FpWidth-1:0]         x_buf_wdata;
+ logic [H-1:0][W-1:0][FpWidth-1:0]  x_buffer_q;
+ 
+ logic [$clog2(TOT_DEPTH)-1:0]   pad_r_addr_d, pad_r_addr_q;
+@@ -108,11 +111,41 @@ redmule_x_pad_scm #(
+   .rdata_o      ( x_pad_q                   )
+ );
+ 
++// Elements written in the buffer and not yet read by the engine
++logic [$clog2(2*H):0] buf_valid_cnt_d, buf_valid_cnt_q;
++
++always_ff @(posedge clk_i or negedge rst_ni) begin : buf_valid_counter
++  if(~rst_ni) begin
++    buf_valid_cnt_q <= '0;
++  end else begin
++    if (clear_i)
++      buf_valid_cnt_q <= '0;
++    else
++      buf_valid_cnt_q <= buf_valid_cnt_d;
++  end
++end
++
++always_comb begin : buf_valid_count
++  buf_valid_cnt_d = buf_valid_cnt_q;
++  if (buf_write_en && ~ctrl_i.h_shift)
++    buf_valid_cnt_d = buf_valid_cnt_q + 1;
++  else if (~buf_write_en && ctrl_i.h_shift && buf_valid_cnt_q != '0)
++    buf_valid_cnt_d = buf_valid_cnt_q - 1;
++end
++
++// An element written in the same cycle as the shift is in time
++assign flags_o.valid = buf_valid_cnt_q != '0 || current_state == FAST_FILL && ~refilling || current_state == FILL;
++
+ // Normally, we only write a row in the buffer when another one is read
+ // In the FAST_FILL state we write a new row in the buffer every cycle until it is full
+ assign buf_write_en = (current_state == FAST_FILL && ~refilling ||
+                       current_state == FILL && ctrl_i.h_shift);
+ 
++for (genvar w = 0; w < W; w++) begin : gen_x_padding
++  assign x_buf_wdata[w] = pad_read_cnt <= ctrl_i.height ? x_pad_q[w] :
++                          ctrl_i.pad_nan                ? NAN        : '0;
++end
++
+ redmule_x_buffer_scm #(
+   .WORD_SIZE   ( FpWidth    ),
+   .WIDTH       ( W          ),
+@@ -125,7 +158,7 @@ redmule_x_buffer_scm #(
+   .clear_i      ( clear_i                                      ),
+   .write_en_i   ( buf_write_en                                 ),
+   .write_addr_i ( {buf_w_addr, h_index_w}                      ),
+-  .wdata_i      ( pad_read_cnt <= ctrl_i.height ? x_pad_q : '0 ),
++  .wdata_i      ( x_buf_wdata                                  ),
+   .read_en_i    ( ctrl_i.h_shift                               ),
+   .read_addr_i  ( {buf_r_addr, h_index_r}                      ),
+   .rdata_o      ( x_buffer_q                                   )

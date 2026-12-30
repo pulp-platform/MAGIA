@@ -1,0 +1,22 @@
+diff --git a/README.md b/README.md
+index e8a7c70..fa4bec6 100644
+--- a/README.md
++++ b/README.md
+@@ -362,6 +362,8 @@ uint32_t transfer_id_1 = collective(dst_addr, broad_addr, len, gen_collective_ma
+ dma_wait(transfer_id_1);   // poll for completion
+ ```
+ 
++Wide multicasts whose paths cross can block each other forever. Start one at a time in the mesh, with a barrier before the next one. Multicasts over different rows do not cross and can run together.
++
+ #### Narrow channel
+ The narrow channel can be used to issue barrier, reduce and multicast transactions. Before issuing a collective over the narrow channel two tile CRSs must be properly configured:
+ 
+@@ -377,6 +379,8 @@ A store is then tagged collective if it is written to the collective page of a t
+ 2. `set_collective_op()` to set the `COLLECTIVE_OP` register
+ 3. A store at `NARROW_COLL_PAGE_ADDR(tile, offset)` starts the collective; the data is read at `NARROW_COLL_L1_ADDR(own_tile, offset)`
+ 
++**Integer reductions**: a router adds two operands at a time. Reduce over the rows first and then over one column, with the destination on the border of the mesh. A reduction over the whole mesh, or with the destination in the middle of a row or column, gives a wrong sum. `LSBAND` barriers do not have this limit.
++
+ ### PULP Cluster programming flow
+ The PULP cluster uses a bare-metal, two-level dispatch model. The cluster binary is compiled as a position-independent ELF (origin `0x0`), converted to a flat binary, and embedded in the CV32 ELF as a byte array in the `.pulp_binary` section (see `sw/kernel_pulp/`).
+ 

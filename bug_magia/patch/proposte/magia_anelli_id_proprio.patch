@@ -1,0 +1,48 @@
+diff --git a/sw/utils/fsync_api.h b/sw/utils/fsync_api.h
+index 18807e8..dd9c82e 100644
+--- a/sw/utils/fsync_api.h
++++ b/sw/utils/fsync_api.h
+@@ -64,7 +64,8 @@
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_x == 0) || (hartid_x == MESH_X_TILES-1)){
+-      uint32_t id = row_id_lookup(hartid_y);
++      // Id of its own: the row and column barriers use the lookup id on the same tree node
++      uint32_t id = row_id_lookup(hartid_y) + MESH_Y_TILES;
+       fsync(id, _FS_RC_LVL);
+     } else {
+       fsync(_FS_HRING_ID, _FS_HRING_AGGR);
+@@ -76,7 +77,8 @@
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_y == 0) || (hartid_y == MESH_Y_TILES-1)){
+-      uint32_t id = col_id_lookup(hartid_x);
++      // Id of its own: the row and column barriers use the lookup id on the same tree node
++      uint32_t id = col_id_lookup(hartid_x) + MESH_X_TILES;
+       fsync(id, _FS_RC_LVL);
+     } else {
+       fsync(_FS_VRING_ID, _FS_VRING_AGGR);
+diff --git a/sw/utils/fsync_mm_api.h b/sw/utils/fsync_mm_api.h
+index 93f82b6..5fb0dca 100644
+--- a/sw/utils/fsync_mm_api.h
++++ b/sw/utils/fsync_mm_api.h
+@@ -65,7 +65,8 @@
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_x == 0) || (hartid_x == MESH_X_TILES-1)){
+-      uint32_t id = row_id_lookup_mm(hartid_y);
++      // Id of its own: the row and column barriers use the lookup id on the same tree node
++      uint32_t id = row_id_lookup_mm(hartid_y) + MESH_Y_TILES;
+       fsync_mm(id, _FS_MM_RC_LVL);
+     } else {
+       fsync_mm(_FS_MM_HRING_ID, _FS_MM_HRING_AGGR);
+@@ -77,7 +78,8 @@
+     uint32_t hartid_x = GET_X_ID(hartid);
+     uint32_t hartid_y = GET_Y_ID(hartid);
+     if ((hartid_y == 0) || (hartid_y == MESH_Y_TILES-1)){
+-      uint32_t id = col_id_lookup_mm(hartid_x);
++      // Id of its own: the row and column barriers use the lookup id on the same tree node
++      uint32_t id = col_id_lookup_mm(hartid_x) + MESH_X_TILES;
+       fsync_mm(id, _FS_MM_RC_LVL);
+     } else {
+       fsync_mm(_FS_MM_VRING_ID, _FS_MM_VRING_AGGR);

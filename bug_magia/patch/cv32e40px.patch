@@ -1,0 +1,156 @@
+diff --git a/rtl/cv32e40px_controller.sv b/rtl/cv32e40px_controller.sv
+index 19e2106..13a894d 100644
+--- a/rtl/cv32e40px_controller.sv
++++ b/rtl/cv32e40px_controller.sv
+@@ -613,10 +613,10 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+                         ctrl_fsm_ns = DECODE;
+                       end else begin
+                         ctrl_fsm_ns = FLUSH_EX;
+-                        if (hwlp_end0_eq_pc) begin
++                        if (hwlp_end0_eq_pc && !hwlp_counter0_eq_0) begin
+                           hwlp_dec_cnt_o[0] = 1'b1;
+                         end
+-                        if (hwlp_end1_eq_pc) begin
++                        if (hwlp_end1_eq_pc && !hwlp_counter1_eq_0) begin
+                           hwlp_dec_cnt_o[1] = 1'b1;
+                         end
+                       end
+@@ -709,6 +709,18 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+                             ctrl_fsm_ns    = DBG_WAIT_BRANCH;
+                         end
+ 
++                        data_load_event_i:
++                        begin
++                            // the step ends when the wait ends
++                            ctrl_fsm_ns = ELW_EXE;
++                        end
++
++                        csr_status_i:
++                        begin
++                            // the jump to the start of a hardware loop is made in FLUSH_WB
++                            ctrl_fsm_ns = FLUSH_EX;
++                        end
++
+                         default:
+                             // regular instruction or ebrk force debug
+                             ctrl_fsm_ns = DBG_FLUSH;
+@@ -821,10 +833,10 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+                         ctrl_fsm_ns = DECODE_HWLOOP;
+                       end else begin
+                         ctrl_fsm_ns = FLUSH_EX;
+-                        if (hwlp_end0_eq_pc) begin
++                        if (hwlp_end0_eq_pc && !hwlp_counter0_eq_0) begin
+                           hwlp_dec_cnt_o[0] = 1'b1;
+                         end
+-                        if (hwlp_end1_eq_pc) begin
++                        if (hwlp_end1_eq_pc && !hwlp_counter1_eq_0) begin
+                           hwlp_dec_cnt_o[1] = 1'b1;
+                         end
+                       end
+@@ -899,6 +911,18 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+                             ctrl_fsm_ns = DBG_WAIT_BRANCH;
+                         end
+ 
++                        data_load_event_i:
++                        begin
++                            // the step ends when the wait ends
++                            ctrl_fsm_ns = ELW_EXE;
++                        end
++
++                        csr_status_i:
++                        begin
++                            // the jump to the start of a hardware loop is made in FLUSH_WB
++                            ctrl_fsm_ns = FLUSH_EX;
++                        end
++
+                         default:
+                             // regular instruction or ebrk force debug
+                             ctrl_fsm_ns = DBG_FLUSH;
+@@ -1000,6 +1024,17 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+             csr_save_cause_o  = 1'b1;
+             csr_cause_o       = {1'b1,irq_id_ctrl_i};
+             csr_save_id_o     = 1'b1;
++          end else begin
++            // The wait is over: end of a hardware loop, decided here because a halt or an interrupt replays the cv.elw
++            hwlp_dec_cnt_o[0] = hwlp_end0_eq_pc && !hwlp_counter0_eq_0;
++            hwlp_dec_cnt_o[1] = hwlp_end1_eq_pc && !hwlp_counter1_eq_0;
++            if ((hwlp_end0_eq_pc && hwlp_counter0_gt_1) || (hwlp_end1_eq_pc && hwlp_counter1_gt_1)) begin
++              pc_mux_o = PC_HWLOOP;
++              pc_set_o = 1'b1;
++            end
++            // A completed wait is not replayed, its event is consumed
++            if (debug_single_step_i & ~debug_mode_q)
++              ctrl_fsm_ns = DBG_TAKEN_IF;
+           end
+         end
+       end
+@@ -1017,11 +1052,13 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+           //the ID stage contains the PC_ID of the cv.elw, therefore halt_id is set to invalid the instruction
+           //If an interrupt occurs, we replay the ELW
+           //No needs to check irq_int_req_i since in the EX stage there is only the cv.elw, no CSR pendings
+-          if(id_ready_i)
++          if(id_ready_i) begin
+             ctrl_fsm_ns = ((debug_req_pending || trigger_match_i) & ~debug_mode_q) ? DBG_FLUSH : IRQ_FLUSH_ELW;
++            // Without it the halt is reported as an ebreak
++            debug_req_entry_n = (debug_req_pending || trigger_match_i) & ~debug_mode_q;
+             // if from the ELW EXE we go to IRQ_FLUSH_ELW, it is assumed that if there was an IRQ req together with the grant and IE was valid, then
+             // there must be no hazard due to xIE
+-          else
++          end else
+             ctrl_fsm_ns = ELW_EXE;
+ 
+           perf_pipeline_stall_o = data_load_event_i;
+@@ -1109,6 +1146,8 @@ module cv32e40px_controller import cv32e40px_pkg::*;
+                   pc_mux_o = PC_HWLOOP;
+                   pc_set_o = 1'b1;
+                 end
++                if (debug_single_step_i && ~debug_mode_q)
++                    ctrl_fsm_ns = DBG_TAKEN_IF;
+               end
+ 
+               wfi_i: begin
+diff --git a/rtl/cv32e40px_decoder.sv b/rtl/cv32e40px_decoder.sv
+index c8e11cc..9c91af5 100644
+--- a/rtl/cv32e40px_decoder.sv
++++ b/rtl/cv32e40px_decoder.sv
+@@ -890,7 +890,7 @@ module cv32e40px_decoder
+                 ADDMUL : begin
+                   unique case (fpu_dst_fmt_o)
+                     cv32e40px_fpu_pkg::FP32    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3;
+-                    cv32e40px_fpu_pkg::FP16    : apu_lat_o = (C_LAT_FP16<2)    ? C_LAT_FP16+1    : 2'h3;
++                    cv32e40px_fpu_pkg::FP16    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3; // fpnew merges the formats in one ADDMUL slice, all with the largest latency
+                     cv32e40px_fpu_pkg::FP16ALT : apu_lat_o = (C_LAT_FP16ALT<2) ? C_LAT_FP16ALT+1 : 2'h3;
+                     cv32e40px_fpu_pkg::FP8     : apu_lat_o = (C_LAT_FP8<2)     ? C_LAT_FP8+1     : 2'h3;
+                     default : ;
+@@ -1347,7 +1347,7 @@ module cv32e40px_decoder
+               unique case (fpu_dst_fmt_o)
+                 cv32e40px_fpu_pkg::FP32    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3;
+                 cv32e40px_fpu_pkg::FP64    : apu_lat_o = (C_LAT_FP64<2)    ? C_LAT_FP64+1    : 2'h3;
+-                cv32e40px_fpu_pkg::FP16    : apu_lat_o = (C_LAT_FP16<2)    ? C_LAT_FP16+1    : 2'h3;
++                cv32e40px_fpu_pkg::FP16    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3; // fpnew merges the formats in one ADDMUL slice, all with the largest latency
+                 cv32e40px_fpu_pkg::FP16ALT : apu_lat_o = (C_LAT_FP16ALT<2) ? C_LAT_FP16ALT+1 : 2'h3;
+                 cv32e40px_fpu_pkg::FP8     : apu_lat_o = (C_LAT_FP8<2)     ? C_LAT_FP8+1     : 2'h3;
+                 default : ;
+@@ -1477,7 +1477,7 @@ module cv32e40px_decoder
+           unique case (fpu_dst_fmt_o)
+             cv32e40px_fpu_pkg::FP32    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3;
+             cv32e40px_fpu_pkg::FP64    : apu_lat_o = (C_LAT_FP64<2)    ? C_LAT_FP64+1    : 2'h3;
+-            cv32e40px_fpu_pkg::FP16    : apu_lat_o = (C_LAT_FP16<2)    ? C_LAT_FP16+1    : 2'h3;
++            cv32e40px_fpu_pkg::FP16    : apu_lat_o = (FPU_ADDMUL_LAT<2)? FPU_ADDMUL_LAT+1: 2'h3; // fpnew merges the formats in one ADDMUL slice, all with the largest latency
+             cv32e40px_fpu_pkg::FP16ALT : apu_lat_o = (C_LAT_FP16ALT<2) ? C_LAT_FP16ALT+1 : 2'h3;
+             cv32e40px_fpu_pkg::FP8     : apu_lat_o = (C_LAT_FP8<2)     ? C_LAT_FP8+1     : 2'h3;
+             default : ;
+diff --git a/rtl/cv32e40px_id_stage.sv b/rtl/cv32e40px_id_stage.sv
+index 76fb374..f406c40 100644
+--- a/rtl/cv32e40px_id_stage.sv
++++ b/rtl/cv32e40px_id_stage.sv
+@@ -1623,7 +1623,8 @@ module cv32e40px_id_stage
+           .hwlp_dec_cnt_i(hwlp_dec_cnt)
+       );
+ 
+-      assign hwlp_valid = instr_valid_i & clear_instr_valid_o;
++      // The counter of a loop that ends with cv.elw is updated when the instruction has already left ID
++      assign hwlp_valid = (instr_valid_i | ~is_decoding_o) & clear_instr_valid_o;
+ 
+       // hwloop register id
+       assign hwlp_regid = instr[7];  // rd contains hwloop register id

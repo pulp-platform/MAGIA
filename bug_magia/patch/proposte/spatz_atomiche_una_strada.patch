@@ -1,0 +1,62 @@
+diff --git a/hw/ip/spatz_cc/src/spatz_cc.sv b/hw/ip/spatz_cc/src/spatz_cc.sv
+index 94e6eeda..82734985 100644
+--- a/hw/ip/spatz_cc/src/spatz_cc.sv
++++ b/hw/ip/spatz_cc/src/spatz_cc.sv
+@@ -402,7 +402,36 @@ module spatz_cc
+   drsp_t                  data_tcdm_rsp;
+   localparam int unsigned SelectWidth   = cf_math_pkg::idx_width(2);
+   typedef logic [SelectWidth-1:0] select_t;
+-  select_t slave_select;
++  select_t slave_select, addr_select;
++
++  // The L1 has one atomics resolver, on the SoC path: an AMO goes there whatever its address, and runs alone
++  // because the two paths do not keep the order between them
++  dreq_t      demux_dreq;
++  drsp_t      demux_drsp;
++  logic       is_amo, amo_stall;
++  logic       dreq_fire, drsp_fire;
++  logic       amo_open_d, amo_open_q;
++  logic [2:0] open_d, open_q;
++
++  assign is_amo       = merged_dreq.q.amo != reqrsp_pkg::AMONone;
++  assign slave_select = is_amo ? '0 : addr_select;
++  assign amo_stall    = amo_open_q | (is_amo & (open_q != '0));
++
++  always_comb begin
++    demux_dreq          = merged_dreq;
++    demux_dreq.q_valid  = merged_dreq.q_valid & ~amo_stall;
++    merged_drsp         = demux_drsp;
++    merged_drsp.q_ready = demux_drsp.q_ready & ~amo_stall;
++  end
++
++  assign dreq_fire  = demux_dreq.q_valid & demux_drsp.q_ready;
++  assign drsp_fire  = demux_drsp.p_valid & demux_dreq.p_ready;
++  assign open_d     = open_q + 3'(dreq_fire) - 3'(drsp_fire);
++  assign amo_open_d = dreq_fire ? is_amo : amo_open_q & ~drsp_fire;
++
++  `FF(open_q, open_d, '0)
++  `FF(amo_open_q, amo_open_d, 1'b0)
++
+   reqrsp_demux #(
+     .NrPorts   (2     ),
+     .req_t     (dreq_t),
+@@ -412,8 +441,8 @@ module spatz_cc
+     .clk_i        (clk_i                      ),
+     .rst_ni       (rst_ni                     ),
+     .slv_select_i (slave_select               ),
+-    .slv_req_i    (merged_dreq                ),
+-    .slv_rsp_o    (merged_drsp                ),
++    .slv_req_i    (demux_dreq                 ),
++    .slv_rsp_o    (demux_drsp                 ),
+     .mst_req_o    ({data_tcdm_req, data_req_o}),
+     .mst_rsp_i    ({data_tcdm_rsp, data_rsp_i})
+   );
+@@ -440,7 +469,7 @@ module spatz_cc
+   ) i_addr_decode_dync (
+     .addr_i            (merged_dreq.q.addr),
+     .addr_map_i        (addr_map          ),
+-    .idx_o             (slave_select      ),
++    .idx_o             (addr_select       ),
+     .dec_valid_o       (/* Unused */      ),
+     .dec_error_o       (/* Unused */      ),
+     .en_default_idx_i  (1'b1              ),

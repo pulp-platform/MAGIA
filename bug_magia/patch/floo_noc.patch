@@ -1,0 +1,146 @@
+diff --git a/hw/floo_nw_chimney.sv b/hw/floo_nw_chimney.sv
+index 5aefe46..d169238 100644
+--- a/hw/floo_nw_chimney.sv
++++ b/hw/floo_nw_chimney.sv
+@@ -803,6 +803,15 @@ module floo_nw_chimney
+   assign wide_b_rob_rob_idx = floo_rsp_in.wide_b.hdr.rob_idx;
+   assign wide_b_rob_last = floo_rsp_in.wide_b.hdr.last;
+ 
++  // The B of a multicast comes from other nodes than the B of a unicast to the same `dst`
++  typedef struct packed {
++    id_t mask;
++    id_t dst;
++  } wide_aw_dest_t;
++  wide_aw_dest_t wide_aw_dest;
++  assign wide_aw_dest.mask = (axi_wide_red_op_queue == Unicast) ? '0 : collective_mask[WideAw];
++  assign wide_aw_dest.dst  = id_out[WideAw];
++
+   floo_rob_wrapper #(
+     .RoBType        ( ChimneyCfgW.BRoBType      ),
+     .RoBSize        ( ChimneyCfgW.BRoBSize      ),
+@@ -813,7 +822,7 @@ module floo_nw_chimney
+     .rsp_chan_t     ( axi_wide_b_chan_t         ),
+     .rsp_meta_t     ( axi_wide_b_chan_t         ),
+     .rob_idx_t      ( rob_idx_t                 ),
+-    .dest_t         ( id_t                      ),
++    .dest_t         ( wide_aw_dest_t            ),
+     .sram_cfg_t     ( sram_cfg_t                )
+   ) i_wide_b_rob (
+     .clk_i,
+@@ -823,7 +832,7 @@ module floo_nw_chimney
+     .ax_ready_o     ( axi_wide_aw_queue_ready_in  ),
+     .ax_len_i       ( '0                          ), // B responses are single-beat
+     .ax_id_i        ( axi_wide_aw_queue.id        ),
+-    .ax_dest_i      ( id_out[WideAw]              ),
++    .ax_dest_i      ( wide_aw_dest                ),
+     .ax_valid_o     ( wide_aw_rob_valid_out       ),
+     .ax_ready_i     ( wide_aw_rob_ready_in        ),
+     .ax_rob_req_o   ( wide_aw_rob_req_out         ),
+diff --git a/hw/floo_output_arbiter.sv b/hw/floo_output_arbiter.sv
+index 117d1fc..8c4d7a6 100644
+--- a/hw/floo_output_arbiter.sv
++++ b/hw/floo_output_arbiter.sv
+@@ -11,6 +11,7 @@
+ // These ports cannot be reduced!
+ 
+ `include "common_cells/assertions.svh"
++`include "common_cells/registers.svh"
+ 
+ module floo_output_arbiter import floo_pkg::*;
+ #(
+@@ -121,6 +122,31 @@ module floo_output_arbiter import floo_pkg::*;
+       .data_o    ( reduce_data_out  )
+     );
+ 
++    // Packet lock: a multi-flit packet keeps the output until its last flit
++    logic reduce_arb_valid, unicast_arb_valid;
++    logic reduce_arb_ready, unicast_arb_ready;
++    logic reduce_lock_d, reduce_lock_q;
++    logic unicast_lock_d, unicast_lock_q;
++
++    assign reduce_arb_valid  = reduce_valid_out  & ~unicast_lock_q;
++    assign unicast_arb_valid = unicast_valid_out & ~reduce_lock_q;
++    assign reduce_ready_in   = reduce_arb_ready  & ~unicast_lock_q;
++    assign unicast_ready_in  = unicast_arb_ready & ~reduce_lock_q;
++
++    always_comb begin : gen_packet_lock
++      reduce_lock_d  = reduce_lock_q;
++      unicast_lock_d = unicast_lock_q;
++      if (reduce_arb_valid & reduce_arb_ready) begin
++        reduce_lock_d = ~reduce_data_out.hdr.last;
++      end
++      if (unicast_arb_valid & unicast_arb_ready) begin
++        unicast_lock_d = ~unicast_data_out.hdr.last;
++      end
++    end
++
++    `FF(reduce_lock_q, reduce_lock_d, 1'b0)
++    `FF(unicast_lock_q, unicast_lock_d, 1'b0)
++
+     // Arbitrate between wormhole and reduction arbiter
+     // Reductions have higher priority than unicasts (index 0)
+     stream_arbiter #(
+@@ -131,8 +157,8 @@ module floo_output_arbiter import floo_pkg::*;
+       .clk_i,
+       .rst_ni,
+       .inp_data_i ({unicast_data_out, reduce_data_out}),
+-      .inp_valid_i({unicast_valid_out, reduce_valid_out}),
+-      .inp_ready_o({unicast_ready_in, reduce_ready_in}),
++      .inp_valid_i({unicast_arb_valid, reduce_arb_valid}),
++      .inp_ready_o({unicast_arb_ready, reduce_arb_ready}),
+       .oup_data_o (data_o),
+       .oup_valid_o(valid_o),
+       .oup_ready_i(ready_i)
+diff --git a/hw/floo_reduction_arbiter.sv b/hw/floo_reduction_arbiter.sv
+index 2b3c59e..a08ec14 100644
+--- a/hw/floo_reduction_arbiter.sv
++++ b/hw/floo_reduction_arbiter.sv
+@@ -122,7 +122,7 @@ module floo_reduction_arbiter import floo_pkg::*;
+         // Select only the bits of the payload that are part of the response
+         // and check if at least one of the participants sent an error.
+         resp = extractAxiBResp(data_i[i]);
+-        if(resp == axi_pkg::RESP_SLVERR) begin
++        if(resp inside {axi_pkg::RESP_SLVERR, axi_pkg::RESP_DECERR}) begin
+           data_collectB = data_i[i];
+           break;
+         end
+diff --git a/hw/floo_reduction_unit.sv b/hw/floo_reduction_unit.sv
+index e79d66e..1f60fa9 100644
+--- a/hw/floo_reduction_unit.sv
++++ b/hw/floo_reduction_unit.sv
+@@ -72,6 +72,7 @@ module floo_reduction_unit
+   input_sel_t operand2_sel;
+   collect_op_e incoming_op;
+ 
++  logic [NumInputs-1:0] red_complete;
+   logic [NumInputs-1:0] mask_operand1;
+   logic [NumInputs-1:0] mask_operand2;
+ 
+@@ -115,11 +116,25 @@ module floo_reduction_unit
+   /// Outgoing operands flow ///
+   ///------------------------///
+ 
+-  // Leading zero counter to chose the first valid operand
++  // A reduction still waiting for an operand must not hide a complete one
++  always_comb begin : gen_red_complete
++    for (int i = 0; i < NumInputs; i++) begin
++      red_complete[i] = valid_i[i] & (|in_mask_i[i]);
++      for (int j = 0; j < NumInputs; j++) begin
++        if (in_mask_i[i][j]) begin
++          red_complete[i] &= valid_i[j] &
++                             (data_i[j].hdr.dst_id == data_i[i].hdr.dst_id) &
++                             (data_i[j].hdr.collective_mask == data_i[i].hdr.collective_mask);
++        end
++      end
++    end
++  end
++
++  // Leading zero counter to chose the first operand of a complete reduction
+   lzc #(
+     .WIDTH(NumInputs)
+   ) i_lzc_opn1 (
+-    .in_i     ( valid_i       ),
++    .in_i     ( red_complete  ),
+     .cnt_o    ( operand1_sel  ),
+     .empty_o  (               )
+   );

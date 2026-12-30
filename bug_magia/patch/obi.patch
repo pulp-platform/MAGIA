@@ -1,0 +1,45 @@
+diff --git a/src/obi_atop_resolver.sv b/src/obi_atop_resolver.sv
+index 3788511..40b38a3 100644
+--- a/src/obi_atop_resolver.sv
++++ b/src/obi_atop_resolver.sv
+@@ -185,7 +185,8 @@ module obi_atop_resolver
+ 
+   // Ready to output data if both meta and read data
+   // are available (the read data will always be last)
+-  assign sbr_port_rsp_o.rvalid = meta_valid & rdata_valid & ~amo_wb;
++  // An atomic is done only when its write is: another port may read the same word next
++  assign sbr_port_rsp_o.rvalid = meta_valid & rdata_valid & (amo_op_q == ATOPNONE) & ~amo_wb;
+   // Only pop the data from the registers once both registers are ready
+   if (SbrPortObiCfg.UseRReady) begin : gen_pop_rready
+     assign pop_resp = sbr_port_rsp_o.rvalid & sbr_port_req_i.rready;
+@@ -219,12 +220,13 @@ module obi_atop_resolver
+     } reservation_t;
+     reservation_t reservation_d, reservation_q;
+ 
+-    `FF(sc_successful_or_lr_q, sc_successful_or_lr_d, 1'b0, clk_i, rst_ni);
++    // Kept until the next request: with a cut downstream the response comes more than one cycle later
++    logic sbr_handshake;
++    assign sbr_handshake = sbr_port_req_i.req & sbr_port_rsp_o.gnt;
++
++    `FFL(sc_successful_or_lr_q, sc_successful_or_lr_d, sbr_handshake, 1'b0, clk_i, rst_ni);
+     `FF(reservation_q, reservation_d, 1'b0, clk_i, rst_ni);
+-    `FF(sc_q,
+-        sbr_port_req_i.req &
+-              sbr_port_rsp_o.gnt &
+-              (obi_atop_e'(sbr_port_req_i.a.a_optional.atop) == ATOPSC),
++    `FFL(sc_q, (obi_atop_e'(sbr_port_req_i.a.a_optional.atop) == ATOPSC), sbr_handshake,
+         1'b0, clk_i, rst_ni);
+ 
+     always_comb begin
+@@ -252,9 +254,8 @@ module obi_atop_resolver
+         // the LR and the SC, and if there is no other SC between the
+         // LR and itself in program order.
+ 
+-        // check whether another requester has made a write attempt
+-        if ((unique_requester_id != reservation_q.requester) &&
+-            (sbr_port_req_i.a.addr == reservation_q.addr) &&
++        // check for a write attempt, of any requester because several of them may share one id
++        if (((sbr_port_req_i.a.addr ^ reservation_q.addr) >> $clog2(SbrPortObiCfg.DataWidth/8) == '0) &&
+             (!((obi_atop_e'(sbr_port_req_i.a.a_optional.atop) inside {ATOPLR, ATOPSC}) ||
+                !sbr_port_req_i.a.a_optional.atop[5]) || sbr_port_req_i.a.we)) begin
+           reservation_d.valid = 1'b0;

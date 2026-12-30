@@ -1,0 +1,121 @@
+diff --git a/src/dm_csrs.sv b/src/dm_csrs.sv
+index 581c3f7..942640e 100644
+--- a/src/dm_csrs.sv
++++ b/src/dm_csrs.sv
+@@ -45,7 +45,7 @@ module dm_csrs #(
+   output logic [19:0]                       hartsel_o,       // hartselect to ctrl module
+   output logic [NrHarts-1:0]                haltreq_o,       // request to halt a hart
+   output logic [NrHarts-1:0]                resumereq_o,     // request hart to resume
+-  output logic                              clear_resumeack_o,
++  output logic [NrHarts-1:0]                clear_resumeack_o,
+ 
+   output logic                              cmd_valid_o,       // debugger writing to cmd field
+   output dm::command_t                      cmd_o,             // abstract command
+@@ -196,12 +196,15 @@ module dm_csrs #(
+   // needed to avoid lint warnings
+   logic [NrHartsAligned-1:0] havereset_d_aligned, havereset_q_aligned,
+                              resumeack_aligned, unavailable_aligned,
+-                             halted_aligned;
++                             halted_aligned, clear_resumeack_aligned;
++  logic [HartSelLen-1:0]     written_hart;
++  logic                      dmcontrol_write;
+   assign resumeack_aligned   = NrHartsAligned'(resumeack_i);
+   assign unavailable_aligned = NrHartsAligned'(unavailable_i);
+   assign halted_aligned      = NrHartsAligned'(halted_i);
+ 
+   assign havereset_d         = NrHarts'(havereset_d_aligned);
++  assign clear_resumeack_o   = NrHarts'(clear_resumeack_aligned);
+   assign havereset_q_aligned = NrHartsAligned'(havereset_q);
+ 
+   dm::hartinfo_t [NrHartsAligned-1:0] hartinfo_aligned;
+@@ -284,7 +287,9 @@ module dm_csrs #(
+     sbaddress_write_valid_o = 1'b0;
+     sbdata_read_valid_o     = 1'b0;
+     sbdata_write_valid_o    = 1'b0;
+-    clear_resumeack_o       = 1'b0;
++    clear_resumeack_aligned = '0;
++    written_hart            = selected_hart;
++    dmcontrol_write         = 1'b0;
+ 
+     // helper variables
+     sbcs         = '0;
+@@ -384,10 +389,16 @@ module dm_csrs #(
+           end
+         end
+         dm::DMControl: begin
++          dmcontrol_write = 1'b1;
+           dmcontrol_d = dmi_req_i.data;
++          // the requests of a write apply to the hartsel of the same write
++          written_hart = HartSelLen'({dmcontrol_d.hartselhi, dmcontrol_d.hartsello});
+           // clear the havreset of the selected hart
+           if (dmcontrol_d.ackhavereset) begin
+-            havereset_d_aligned[selected_hart] = 1'b0;
++            havereset_d_aligned[written_hart] = 1'b0;
++          end
++          if (dmcontrol_d.resumereq) begin
++            clear_resumeack_aligned[written_hart] = 1'b1;
+           end
+         end
+         dm::DMStatus:; // write are ignored to R/O register
+@@ -507,6 +518,11 @@ module dm_csrs #(
+         default:;
+       endcase
+     end
++    // no command is started until the debugger clears the error of the previous one
++    if (cmderr_q != dm::CmdErrNone) begin
++      cmd_valid_d = 1'b0;
++      command_d   = command_q;
++    end
+     // hart threw a command error and has precedence over bus writes
+     if (cmderror_valid_i) begin
+       cmderr_d = cmderror_i;
+@@ -544,10 +560,8 @@ module dm_csrs #(
+     dmcontrol_d.zero0           = '0;
+     // Non-writeable, clear only
+     dmcontrol_d.ackhavereset    = 1'b0;
+-    if (!dmcontrol_q.resumereq && dmcontrol_d.resumereq) begin
+-      clear_resumeack_o = 1'b1;
+-    end
+-    if (dmcontrol_q.resumereq && resumeack_i) begin
++    // the ack of the other harts stays set after their resume and must not drop this request
++    if (dmcontrol_q.resumereq && resumeack_aligned[selected_hart] && !dmcontrol_write) begin
+       dmcontrol_d.resumereq = 1'b0;
+     end
+     // static values for dcsr
+diff --git a/src/dm_mem.sv b/src/dm_mem.sv
+index 55ac8c6..80b14ff 100755
+--- a/src/dm_mem.sv
++++ b/src/dm_mem.sv
+@@ -31,7 +31,7 @@ module dm_mem #(
+   // from Ctrl and Status register
+   input  logic [NrHarts-1:0]               haltreq_i,
+   input  logic [NrHarts-1:0]               resumereq_i,
+-  input  logic                             clear_resumeack_i,
++  input  logic [NrHarts-1:0]               clear_resumeack_i,
+ 
+   // state bits
+   output logic [NrHarts-1:0]               halted_o,    // hart acknowledge halt
+@@ -239,9 +239,7 @@ module dm_mem #(
+     going          = 1'b0;
+ 
+     // The resume ack signal is lowered when the resume request is deasserted
+-    if (clear_resumeack_i) begin
+-      resuming_d_aligned[hartsel] = 1'b0;
+-    end
++    resuming_d_aligned = resuming_d_aligned & ~NrHartsAligned'(clear_resumeack_i);
+     // we've got a new request
+     if (req_i) begin
+       // this is a write
+diff --git a/src/dm_top.sv b/src/dm_top.sv
+index c21e58d..727fee5 100644
+--- a/src/dm_top.sv
++++ b/src/dm_top.sv
+@@ -75,7 +75,7 @@ module dm_top #(
+   logic [NrHarts-1:0]               resumeack;
+   logic [NrHarts-1:0]               haltreq;
+   logic [NrHarts-1:0]               resumereq;
+-  logic                             clear_resumeack;
++  logic [NrHarts-1:0]               clear_resumeack;
+   logic                             cmd_valid;
+   dm::command_t                     cmd;
+ 

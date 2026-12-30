@@ -1,0 +1,26 @@
+diff --git a/rtl/hwpe_ctrl_target.sv b/rtl/hwpe_ctrl_target.sv
+index 0385b21..c033f07 100644
+--- a/rtl/hwpe_ctrl_target.sv
++++ b/rtl/hwpe_ctrl_target.sv
+@@ -264,8 +264,9 @@ module hwpe_ctrl_target
+       soft_clear_swacc_q     <= 1'b0;
+     end
+     else begin
+-      commit_trigger_swacc_q <= hwif_out.hwpe_ctrl.commit_trigger.commit_trigger.swacc;
+-      soft_clear_swacc_q     <= hwif_out.hwpe_ctrl.soft_clear.soft_clear.swacc;
++      // swacc is asserted by reads too, only a write is a command
++      commit_trigger_swacc_q <= hwif_out.hwpe_ctrl.commit_trigger.commit_trigger.swacc & target_cpuif_req_is_wr_o;
++      soft_clear_swacc_q     <= hwif_out.hwpe_ctrl.soft_clear.soft_clear.swacc & target_cpuif_req_is_wr_o;
+     end
+   end
+ 
+@@ -354,7 +355,8 @@ assign job_trigger_o = (commit_trigger_swacc_q & ~hwif_out.hwpe_ctrl.commit_trig
+     if(~rst_ni) begin
+       job_running_q <= 1'b0;
+     end
+-    else if(|soft_clear_regfile_q) begin
++    // Without the engine state the running job never ends
++    else if(|soft_clear_regfile_q || |soft_clear_state_q) begin
+       job_running_q <= 1'b0;
+     end
+     else if(job_trigger_o) begin
